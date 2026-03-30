@@ -1,0 +1,32 @@
+#cloud-config
+package_update: true
+packages:
+  - jq
+  - unzip
+  - curl
+  - git
+  - nodejs
+  - npm
+
+runcmd:
+  # Install Terraform
+  - curl -fsSL https://releases.hashicorp.com/terraform/1.14.5/terraform_1.14.5_linux_amd64.zip -o /tmp/terraform.zip
+  - unzip /tmp/terraform.zip -d /usr/local/bin/
+  - rm /tmp/terraform.zip
+  - terraform version
+
+  # Install Azure CLI
+  - curl -sL https://aka.ms/InstallAzureCLIDeb | bash
+
+  # Download and configure GitHub Actions runner
+  - mkdir -p /home/runner/actions-runner
+  - curl -fsSL -o /home/runner/actions-runner/actions-runner-linux-x64-2.323.0.tar.gz https://github.com/actions/runner/releases/download/v2.323.0/actions-runner-linux-x64-2.323.0.tar.gz
+  - bash -lc "cd /home/runner/actions-runner && tar xzf actions-runner-linux-x64-2.323.0.tar.gz && rm actions-runner-linux-x64-2.323.0.tar.gz && ./bin/installdependencies.sh"
+  - chown -R runner:runner /home/runner/actions-runner
+
+  # Configure runner (runs as runner user)
+  # The RUNNER_TOKEN placeholder is replaced at VM creation time by create-runner-vm.ps1
+  - su - runner -c "cd /home/runner/actions-runner && ./config.sh --url https://github.com/REPO_FULL_PLACEHOLDER --token RUNNER_TOKEN_PLACEHOLDER --name RUNNER_NAME_PLACEHOLDER --labels RUNNER_LABELS_PLACEHOLDER --unattended --replace"
+
+  # Install and start as service
+  - bash -lc "cd /home/runner/actions-runner && ./svc.sh install runner && ./svc.sh start"
