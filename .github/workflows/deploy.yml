@@ -194,8 +194,9 @@ jobs:
 
       - name: "[Private] Helm Upgrade via command invoke"
         if: inputs.network_mode == 'private'
+        working-directory: k8s
         run: |
-          # Upload only k8s/ directory (--file . exceeds 1MB K8s secret limit)
+          # Run from k8s/ so --file . uploads only the chart (avoids 1MB secret limit)
           az aks command invoke \
             --resource-group ${{ steps.names.outputs.rg }} \
             --name ${{ steps.names.outputs.aks }} \
@@ -220,7 +221,7 @@ jobs:
               --set streamConsumer.keda.checkpointStorageAccount=${{ steps.names.outputs.storage }} \
               --wait \
               --timeout 10m" \
-            --file k8s
+            --file .
 
       - name: "[Private] Verify deployment"
         if: inputs.network_mode == 'private'
