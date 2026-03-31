@@ -102,6 +102,36 @@ module "workload_identity" {
   tags                = local.base_tags
 }
 
+# ─── Private Endpoints (only in private mode) ────────
+module "private_endpoints" {
+  source              = "./modules/private_endpoints"
+  count               = local.is_private ? 1 : 0
+  name_prefix         = local.name_prefix
+  location            = var.location
+  resource_group_name = azurerm_resource_group.main.name
+  vnet_id             = module.networking.vnet_id
+  subnet_id           = module.networking.endpoints_subnet_id
+  tags                = local.base_tags
+
+  endpoints = {
+    eventhubs = {
+      resource_id      = module.eventhubs.namespace_id
+      subresource_name = "namespace"
+      dns_zone_name    = "privatelink.servicebus.windows.net"
+    }
+    storage-blob = {
+      resource_id      = module.storage.storage_account_id
+      subresource_name = "blob"
+      dns_zone_name    = "privatelink.blob.core.windows.net"
+    }
+    keyvault = {
+      resource_id      = module.keyvault.keyvault_id
+      subresource_name = "vault"
+      dns_zone_name    = "privatelink.vaultcore.azure.net"
+    }
+  }
+}
+
 # ─── RBAC — give workload identities least-privilege ─
 # Event Generator → Event Hubs Data Sender
 resource "azurerm_role_assignment" "generator_eventhub_sender" {
