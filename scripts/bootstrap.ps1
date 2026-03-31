@@ -258,6 +258,26 @@ else {
     Write-Ok "Federated credential 'github-actions-environment-production' created."
 }
 
+# Federated credential - dev environment (needed for deploy job with env=dev)
+$fedDev = (az ad app federated-credential list --id $APP_ID --query "[?name=='github-actions-environment-dev'].name" -o tsv 2>$null)
+if ($fedDev -and $fedDev -ne "") {
+    Write-Skip "Federated credential 'github-actions-environment-dev' already exists."
+}
+else {
+    Write-Do "Creating federated credential for dev environment..."
+    $fedObj = @{
+        name      = "github-actions-environment-dev"
+        issuer    = "https://token.actions.githubusercontent.com"
+        subject   = "repo:${REPO_FULL}:environment:dev"
+        audiences = @("api://AzureADTokenExchange")
+    }
+    $fedPath = [System.IO.Path]::GetTempFileName()
+    $fedObj | ConvertTo-Json | Set-Content -Path $fedPath -Encoding UTF8
+    Invoke-Az @("ad", "app", "federated-credential", "create", "--id", $APP_ID, "--parameters", "@$fedPath", "--output", "none")
+    Remove-Item $fedPath -ErrorAction SilentlyContinue
+    Write-Ok "Federated credential 'github-actions-environment-dev' created."
+}
+
 # ---- Step 3: RBAC Role Assignments ------------------------------------------
 Write-Host ""
 Write-Host "----------------------------------------------------------------"
