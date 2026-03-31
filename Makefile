@@ -27,15 +27,21 @@ init: ## Bootstrap local dev environment
 	@echo "==> Done. Run 'make lint' / 'make test' to verify."
 
 lint: ## Run ruff + mypy across all services
-	ruff check services/ shared/
-	ruff format --check services/ shared/
-	mypy services/ shared/ --ignore-missing-imports
+	uvx ruff check .
+	uvx ruff format --check .
+	uvx mypy shared/python --ignore-missing-imports
+	@for svc in anomaly-inference-api stream-consumer alerting-service event-generator; do \
+		echo "==> Mypy services/$$svc"; \
+		uvx mypy services/$$svc --ignore-missing-imports; \
+	done
 
 test: ## Run pytest across all services
-	cd services/event-generator && uv run pytest -q
-	cd services/stream-consumer && uv run pytest -q
-	cd services/anomaly-inference-api && uv run pytest -q
-	cd services/alerting-service && uv run pytest -q
+	@for svc in event-generator stream-consumer anomaly-inference-api alerting-service; do \
+		if [ -d "services/$$svc/tests" ]; then \
+			echo "==> Testing $$svc"; \
+			(cd services/$$svc && python -m pytest tests -q); \
+		fi; \
+	done
 
 build: docker-build ## Alias for docker-build
 

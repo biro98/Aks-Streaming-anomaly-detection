@@ -10,7 +10,6 @@ build/
 .venv/
 venv/
 .uv/
-uv.lock
 
 # Certificates — .pem files inside venvs trigger OneDrive/Defender compliance flags
 *.pem
@@ -49,7 +48,6 @@ docker-compose.override.yml
 
 # Node / Dashboard
 node_modules/
-package-lock.json
 services/dashboard/dist/
 services/dashboard/.env.local
 
