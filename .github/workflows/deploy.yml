@@ -131,6 +131,7 @@ jobs:
           done
 
       - name: Get AKS Credentials
+        if: inputs.network_mode != 'private'
         run: |
           az aks get-credentials \
             --resource-group ${{ steps.names.outputs.rg }} \
@@ -138,15 +139,18 @@ jobs:
             --overwrite-existing
 
       - name: Set up Helm
+        if: inputs.network_mode != 'private'
         uses: azure/setup-helm@v4
 
       - name: Pre-delete KEDA-managed resources (avoids .spec.replicas conflict)
+        if: inputs.network_mode != 'private'
         run: |
           kubectl delete deployment stream-consumer -n ${{ env.NAMESPACE }} --ignore-not-found
           kubectl delete scaledobject stream-consumer -n ${{ env.NAMESPACE }} --ignore-not-found
           kubectl delete triggerauthentication stream-consumer-auth -n ${{ env.NAMESPACE }} --ignore-not-found
 
       - name: Helm Upgrade
+        if: inputs.network_mode != 'private'
         run: |
           helm upgrade --install aks-stream ${{ env.HELM_CHART }} \
             --namespace ${{ env.NAMESPACE }} \
@@ -171,7 +175,58 @@ jobs:
             --timeout 10m
 
       - name: Verify deployment
+        if: inputs.network_mode != 'private'
         run: |
           kubectl -n ${{ env.NAMESPACE }} rollout status deployment/anomaly-inference-api --timeout=120s
           kubectl -n ${{ env.NAMESPACE }} rollout status deployment/stream-consumer --timeout=120s
           kubectl -n ${{ env.NAMESPACE }} get pods
+
+      # ---- Private cluster: use az aks command invoke (no VNet access needed) ----
+      - name: "[Private] Pre-delete KEDA-managed resources"
+        if: inputs.network_mode == 'private'
+        run: |
+          az aks command invoke \
+            --resource-group ${{ steps.names.outputs.rg }} \
+            --name ${{ steps.names.outputs.aks }} \
+            --command "kubectl delete deployment stream-consumer -n ${{ env.NAMESPACE }} --ignore-not-found && \
+                       kubectl delete scaledobject stream-consumer -n ${{ env.NAMESPACE }} --ignore-not-found && \
+                       kubectl delete triggerauthentication stream-consumer-auth -n ${{ env.NAMESPACE }} --ignore-not-found" || true
+
+      - name: "[Private] Helm Upgrade via command invoke"
+        if: inputs.network_mode == 'private'
+        run: |
+          az aks command invoke \
+            --resource-group ${{ steps.names.outputs.rg }} \
+            --name ${{ steps.names.outputs.aks }} \
+            --command "helm upgrade --install aks-stream ./k8s/base \
+              --namespace ${{ env.NAMESPACE }} \
+              --create-namespace \
+              --values ./k8s/base/values.yaml \
+              --values ./k8s/values/values-${{ inputs.network_mode }}.yaml \
+              --values ./k8s/values/values-${{ inputs.domain_mode }}.yaml \
+              --set global.environment=${{ inputs.environment }} \
+              --set global.networkMode=${{ inputs.network_mode }} \
+              --set global.domainMode=${{ inputs.domain_mode }} \
+              --set global.acrLoginServer=${{ steps.names.outputs.acr }}.azurecr.io \
+              --set global.imageTag=${{ inputs.image_tag }} \
+              --set eventGenerator.workloadIdentity.clientId=${{ steps.wi.outputs.event_generator }} \
+              --set eventGenerator.rate=${{ inputs.event_generator_rate }} \
+              --set eventGenerator.anomalyProfile=${{ inputs.anomaly_profile }} \
+              --set streamConsumer.workloadIdentity.clientId=${{ steps.wi.outputs.stream_consumer }} \
+              --set anomalyInferenceApi.workloadIdentity.clientId=${{ steps.wi.outputs.anomaly_inference_api }} \
+              --set alertingService.workloadIdentity.clientId=${{ steps.wi.outputs.alerting_service }} \
+              --set streamConsumer.keda.eventHubNamespace=${{ steps.names.outputs.eventhub_ns }} \
+              --set streamConsumer.keda.checkpointStorageAccount=${{ steps.names.outputs.storage }} \
+              --wait \
+              --timeout 10m" \
+            --file .
+
+      - name: "[Private] Verify deployment"
+        if: inputs.network_mode == 'private'
+        run: |
+          az aks command invoke \
+            --resource-group ${{ steps.names.outputs.rg }} \
+            --name ${{ steps.names.outputs.aks }} \
+            --command "kubectl -n ${{ env.NAMESPACE }} rollout status deployment/anomaly-inference-api --timeout=120s && \
+                       kubectl -n ${{ env.NAMESPACE }} rollout status deployment/stream-consumer --timeout=120s && \
+                       kubectl -n ${{ env.NAMESPACE }} get pods"
