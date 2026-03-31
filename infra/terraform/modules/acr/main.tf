@@ -11,7 +11,7 @@ resource "azurerm_container_registry" "main" {
   name                          = local.acr_name
   resource_group_name           = var.resource_group_name
   location                      = var.location
-  sku                           = "Standard"
+  sku                           = var.is_private ? "Premium" : "Standard"
   admin_enabled                 = false
   public_network_access_enabled = !var.is_private
   tags                          = var.tags
