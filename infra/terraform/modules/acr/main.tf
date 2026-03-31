@@ -13,7 +13,7 @@ resource "azurerm_container_registry" "main" {
   location                      = var.location
   sku                           = var.is_private ? "Premium" : "Standard"
   admin_enabled                 = false
-  public_network_access_enabled = !var.is_private
+  public_network_access_enabled = true # Runner pushes from outside VNet
   tags                          = var.tags
 }
 
