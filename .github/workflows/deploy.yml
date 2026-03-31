@@ -195,15 +195,16 @@ jobs:
       - name: "[Private] Helm Upgrade via command invoke"
         if: inputs.network_mode == 'private'
         run: |
+          # Upload only k8s/ directory (--file . exceeds 1MB K8s secret limit)
           az aks command invoke \
             --resource-group ${{ steps.names.outputs.rg }} \
             --name ${{ steps.names.outputs.aks }} \
-            --command "helm upgrade --install aks-stream ./k8s/base \
+            --command "helm upgrade --install aks-stream ./base \
               --namespace ${{ env.NAMESPACE }} \
               --create-namespace \
-              --values ./k8s/base/values.yaml \
-              --values ./k8s/values/values-${{ inputs.network_mode }}.yaml \
-              --values ./k8s/values/values-${{ inputs.domain_mode }}.yaml \
+              --values ./base/values.yaml \
+              --values ./values/values-${{ inputs.network_mode }}.yaml \
+              --values ./values/values-${{ inputs.domain_mode }}.yaml \
               --set global.environment=${{ inputs.environment }} \
               --set global.networkMode=${{ inputs.network_mode }} \
               --set global.domainMode=${{ inputs.domain_mode }} \
@@ -219,7 +220,7 @@ jobs:
               --set streamConsumer.keda.checkpointStorageAccount=${{ steps.names.outputs.storage }} \
               --wait \
               --timeout 10m" \
-            --file .
+            --file k8s
 
       - name: "[Private] Verify deployment"
         if: inputs.network_mode == 'private'
