@@ -9,7 +9,7 @@ variable "endpoints" {
   description = "Map of private endpoints to create"
   type = map(object({
     resource_id      = string
-    subresource_name = string   # e.g. "namespace", "blob", "vault"
-    dns_zone_name    = string   # e.g. "privatelink.servicebus.windows.net"
+    subresource_name = string # e.g. "namespace", "blob", "vault"
+    dns_zone_name    = string # e.g. "privatelink.servicebus.windows.net"
   }))
 }

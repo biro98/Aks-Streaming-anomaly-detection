@@ -8,7 +8,7 @@
 locals {
   # Multiple endpoints may share the same DNS zone (e.g. blob + dfs both use storage).
   # Deduplicate by zone name.
-  dns_zones = { for k, v in var.endpoints : v.dns_zone_name => v.dns_zone_name... }
+  dns_zones        = { for k, v in var.endpoints : v.dns_zone_name => v.dns_zone_name... }
   unique_dns_zones = keys(local.dns_zones)
 }
 
