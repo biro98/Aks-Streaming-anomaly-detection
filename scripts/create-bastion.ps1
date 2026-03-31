@@ -297,19 +297,22 @@ else {
     Write-Do "Creating jumpbox VM '$JUMPBOX_VM_NAME' [$JUMPBOX_VM_SIZE, Windows 11]..."
     $oldEAP = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    $vmOutput = az vm create `
-        --name                $JUMPBOX_VM_NAME `
-        --computer-name       $JUMPBOX_COMPUTER_NAME `
-        --resource-group      $ResourceGroup `
-        --location            $LOCATION `
-        --image               $JUMPBOX_IMAGE `
-        --size                $JUMPBOX_VM_SIZE `
-        --admin-username      $JUMPBOX_ADMIN `
-        --admin-password      $plainPassword `
-        --subnet              $JUMPBOX_SUBNET_ID `
-        --public-ip-address   '""' `
-        --nsg                 '""' `
-        --output              none 2>&1
+    $vmArgs = @(
+        "vm", "create",
+        "--name",             $JUMPBOX_VM_NAME,
+        "--computer-name",    $JUMPBOX_COMPUTER_NAME,
+        "--resource-group",   $ResourceGroup,
+        "--location",         $LOCATION,
+        "--image",            $JUMPBOX_IMAGE,
+        "--size",             $JUMPBOX_VM_SIZE,
+        "--admin-username",   $JUMPBOX_ADMIN,
+        "--admin-password",   $plainPassword,
+        "--subnet",           $JUMPBOX_SUBNET_ID,
+        "--public-ip-address", '""',
+        "--nsg",              '""',
+        "--output",           "none"
+    )
+    $vmOutput = az @vmArgs 2>&1
     $vmExit = $LASTEXITCODE
     $ErrorActionPreference = $oldEAP
     if ($vmExit -ne 0) {
