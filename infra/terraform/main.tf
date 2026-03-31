@@ -133,6 +133,13 @@ module "private_endpoints" {
 }
 
 # ─── RBAC — give workload identities least-privilege ─
+# AKS cluster identity → Network Contributor on VNet (required for internal LBs)
+resource "azurerm_role_assignment" "aks_network_contributor" {
+  scope                = module.networking.vnet_id
+  role_definition_name = "Network Contributor"
+  principal_id         = module.aks.cluster_identity_principal_id
+}
+
 # Event Generator → Event Hubs Data Sender
 resource "azurerm_role_assignment" "generator_eventhub_sender" {
   scope                = module.eventhubs.namespace_id

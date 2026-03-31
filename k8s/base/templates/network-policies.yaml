@@ -28,13 +28,20 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: dashboard
+        {{- if eq .Values.global.networkMode "public" }}
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: app-routing-system
+        {{- end }}
       ports:
         - port: {{ .Values.anomalyInferenceApi.port }}
+    {{- if eq .Values.global.networkMode "private" }}
+    # Allow VNet traffic via internal LoadBalancer
+    - ports:
+        - port: {{ .Values.anomalyInferenceApi.port }}
+    {{- end }}
 ---
-# Allow ingress to dashboard from ingress controller
+# Allow ingress to dashboard from ingress controller (public) or internal LB (private)
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -45,12 +52,18 @@ spec:
     matchLabels:
       app.kubernetes.io/name: dashboard
   ingress:
+    {{- if eq .Values.global.networkMode "public" }}
     - from:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: app-routing-system
       ports:
         - port: {{ .Values.dashboard.port }}
+    {{- else }}
+    # Private mode: allow all traffic on dashboard port (VNet-isolated)
+    - ports:
+        - port: {{ .Values.dashboard.port }}
+    {{- end }}
 ---
 # Allow ingress to alerting-service from stream-consumer
 apiVersion: networking.k8s.io/v1

@@ -1,11 +1,10 @@
 # Values overlay for private network mode
+# Ingress is disabled — internal Azure LB services expose dashboard + API within VNet.
 global:
   networkMode: private
 
 ingress:
-  enabled: true
-  className: nginx
-  tls: true
+  enabled: false
 
 networkPolicies:
   enabled: true

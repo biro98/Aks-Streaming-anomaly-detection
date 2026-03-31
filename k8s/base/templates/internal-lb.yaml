@@ -1,0 +1,34 @@
+{{- if eq .Values.global.networkMode "private" }}
+# Internal LoadBalancer services for private mode.
+# These expose dashboard and API within the VNet (reachable from jumpbox via Bastion).
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard-internal
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: dashboard
+  ports:
+    - port: 80
+      targetPort: {{ .Values.dashboard.port }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-internal
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    service.beta.kubernetes.io/azure-load-balancer-internal: "true"
+spec:
+  type: LoadBalancer
+  selector:
+    app.kubernetes.io/name: anomaly-inference-api
+  ports:
+    - port: 8000
+      targetPort: {{ .Values.anomalyInferenceApi.port }}
+      name: http
+{{- end }}
