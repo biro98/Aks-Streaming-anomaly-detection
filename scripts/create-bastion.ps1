@@ -7,7 +7,7 @@
   and a lightweight Windows jumpbox VM inside the Terraform-deployed VNet so you
   can RDP via Bastion and access the private AKS API / kubectl / dashboards.
 
-  Safe to run multiple times — every step checks whether the resource already exists.
+  Safe to run multiple times - every step checks whether the resource already exists.
 
   Actions:
     create      - Create Bastion subnet, Bastion host, jumpbox subnet, and jumpbox VM (default)
@@ -44,7 +44,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-# ── Configuration ────────────────────────────────────────────────────────────
+# -- Configuration ------------------------------------------------------------
 $LOCATION              = "westeurope"
 $BASTION_NAME          = "bas-aks-stream-dev-weu"
 $BASTION_SUBNET_PREFIX = "10.0.5.0/26"
@@ -57,7 +57,7 @@ $JUMPBOX_ADMIN         = "azureadmin"
 $JUMPBOX_NIC_NAME      = "nic-jumpbox-aks-weu"
 $JUMPBOX_COMPUTER_NAME = "jumpbox-aks"
 
-# ── Helpers ──────────────────────────────────────────────────────────────────
+# -- Helpers ------------------------------------------------------------------
 function Write-Ok   { param([string]$Msg) Write-Host "  [OK]   $Msg" -ForegroundColor Green }
 function Write-Skip { param([string]$Msg) Write-Host "  [SKIP] $Msg" -ForegroundColor DarkGray }
 function Write-Do   { param([string]$Msg) Write-Host "  [....] $Msg" }
@@ -80,10 +80,10 @@ function Invoke-Az {
     return $result
 }
 
-# ── Pre-flight ───────────────────────────────────────────────────────────────
+# -- Pre-flight ---------------------------------------------------------------
 Write-Host ""
 Write-Host "================================================================"
-Write-Host "       Bastion + Jumpbox — $Action"
+Write-Host "       Bastion + Jumpbox - $Action"
 Write-Host "================================================================"
 Write-Host ""
 
@@ -98,9 +98,9 @@ $null = az network vnet show --name $VNetName --resource-group $ResourceGroup 2>
 if ($LASTEXITCODE -ne 0) { Write-Err "VNet '$VNetName' not found in '$ResourceGroup'. Deploy the infrastructure first." }
 Write-Ok "VNet exists."
 
-# ═════════════════════════════════════════════════════════════════════════════
+# =============================================================================
 # DELETE
-# ═════════════════════════════════════════════════════════════════════════════
+# =============================================================================
 if ($Action -eq "delete") {
 
     Write-Host ""
@@ -189,14 +189,14 @@ if ($Action -eq "delete") {
     exit 0
 }
 
-# ═════════════════════════════════════════════════════════════════════════════
+# =============================================================================
 # CREATE
-# ═════════════════════════════════════════════════════════════════════════════
+# =============================================================================
 
-# ── Step 1: AzureBastionSubnet ───────────────────────────────────────────────
+# -- Step 1: AzureBastionSubnet -----------------------------------------------
 Write-Host ""
 Write-Host "----------------------------------------------------------------"
-Write-Host "  Step 1/4 — AzureBastionSubnet"
+Write-Host "  Step 1/4 - AzureBastionSubnet"
 Write-Host "----------------------------------------------------------------"
 
 $oldPref = $ErrorActionPreference
@@ -213,10 +213,10 @@ else {
     Write-Ok "AzureBastionSubnet created."
 }
 
-# ── Step 2: Azure Bastion ────────────────────────────────────────────────────
+# -- Step 2: Azure Bastion ----------------------------------------------------
 Write-Host ""
 Write-Host "----------------------------------------------------------------"
-Write-Host "  Step 2/4 — Azure Bastion"
+Write-Host "  Step 2/4 - Azure Bastion"
 Write-Host "----------------------------------------------------------------"
 
 $oldPref = $ErrorActionPreference
@@ -248,10 +248,10 @@ else {
     Write-Ok "Bastion '$BASTION_NAME' created."
 }
 
-# ── Step 3: Jumpbox Subnet ───────────────────────────────────────────────────
+# -- Step 3: Jumpbox Subnet ---------------------------------------------------
 Write-Host ""
 Write-Host "----------------------------------------------------------------"
-Write-Host "  Step 3/4 — Jumpbox Subnet"
+Write-Host "  Step 3/4 - Jumpbox Subnet"
 Write-Host "----------------------------------------------------------------"
 
 $oldPref = $ErrorActionPreference
@@ -268,10 +268,10 @@ else {
     Write-Ok "Subnet created."
 }
 
-# ── Step 4: Jumpbox VM ───────────────────────────────────────────────────────
+# -- Step 4: Jumpbox VM -------------------------------------------------------
 Write-Host ""
 Write-Host "----------------------------------------------------------------"
-Write-Host "  Step 4/4 — Jumpbox VM"
+Write-Host "  Step 4/4 - Jumpbox VM"
 Write-Host "----------------------------------------------------------------"
 
 $oldPref = $ErrorActionPreference
