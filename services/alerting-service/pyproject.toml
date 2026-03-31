@@ -1,0 +1,23 @@
+[project]
+name = "alerting-service"
+version = "0.1.0"
+description = "Alerting service — reads scored anomalies and triggers alerts"
+requires-python = ">=3.12"
+dependencies = [
+    "azure-storage-blob>=12.24,<13",
+    "azure-identity>=1.19,<2",
+    "httpx>=0.28,<1",
+    "structlog>=24.4,<26",
+    "prometheus-client>=0.21,<1",
+    "common",
+]
+
+[tool.uv.sources]
+common = { path = "../../shared/python", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

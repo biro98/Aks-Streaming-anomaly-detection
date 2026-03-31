@@ -1,0 +1,177 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment"
+        required: true
+        type: choice
+        default: "dev"
+        options:
+          - dev
+          - demo
+      network_mode:
+        description: "Network mode (public = external LB; private = internal LB + private endpoints)"
+        required: true
+        type: choice
+        default: "public"
+        options:
+          - public
+          - private
+      domain_mode:
+        description: "Domain mode"
+        required: true
+        type: choice
+        default: "manufacturing"
+        options:
+          - manufacturing
+          - finance
+      image_tag:
+        description: "Image tag to deploy"
+        required: false
+        default: "latest"
+      location:
+        description: "Azure region (must match Terraform)"
+        required: false
+        type: choice
+        default: "westeurope"
+        options:
+          - westeurope
+          - northeurope
+          - eastus
+          - eastus2
+          - westus2
+      aks_node_count:
+        description: "AKS node count"
+        required: false
+        default: "2"
+      aks_node_vm_size:
+        description: "AKS node VM size"
+        required: false
+        default: "Standard_D4s_v5"
+      eventhub_partition_count:
+        description: "Event Hubs partition count"
+        required: false
+        default: "4"
+      event_generator_rate:
+        description: "Event generator rate (events/sec)"
+        required: false
+        default: "10"
+      anomaly_profile:
+        description: "Anomaly profile for event generation"
+        required: false
+        type: choice
+        default: "normal"
+        options:
+          - normal
+          - burst
+          - drift
+          - noisy
+          - incident-replay
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  HELM_CHART: k8s/base
+  NAMESPACE: aks-stream
+  PROJECT_NAME: aks-stream
+
+jobs:
+  deploy:
+    name: Deploy (${{ inputs.environment }} / ${{ inputs.network_mode }} / ${{ inputs.domain_mode }})
+    runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
+    environment: ${{ inputs.environment == 'demo' && 'production' || inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Derive resource names from naming convention
+        id: names
+        run: |
+          ENV="${{ inputs.environment }}"
+          LOC="${{ inputs.location || 'westeurope' }}"
+          # Map location to short code (must match Terraform locals)
+          case "$LOC" in
+            westeurope)  SHORT="weu" ;;
+            northeurope) SHORT="neu" ;;
+            eastus)      SHORT="eus" ;;
+            eastus2)     SHORT="eus2" ;;
+            westus2)     SHORT="wus2" ;;
+            *)           SHORT="${LOC:0:4}" ;;
+          esac
+          PREFIX="${{ env.PROJECT_NAME }}-${ENV}-${SHORT}"
+          echo "prefix=${PREFIX}" >> "$GITHUB_OUTPUT"
+          echo "rg=rg-${PREFIX}-001" >> "$GITHUB_OUTPUT"
+          echo "aks=aks-${PREFIX}" >> "$GITHUB_OUTPUT"
+          echo "acr=$(echo "cr${PREFIX}" | tr -d '-')" >> "$GITHUB_OUTPUT"
+          echo "eventhub_ns=evhns-${PREFIX}" >> "$GITHUB_OUTPUT"
+          echo "storage=$(echo "st${PREFIX}" | tr -d '-' | cut -c1-24)" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve workload identity client IDs from Azure
+        id: wi
+        run: |
+          RG="${{ steps.names.outputs.rg }}"
+          PREFIX="${{ steps.names.outputs.prefix }}"
+          for SVC in event-generator stream-consumer anomaly-inference-api alerting-service; do
+            KEY=$(echo "$SVC" | tr '-' '_')
+            CLIENT_ID=$(az identity show \
+              --resource-group "$RG" \
+              --name "id-${PREFIX}-${SVC}" \
+              --query clientId -o tsv)
+            echo "${KEY}=${CLIENT_ID}" >> "$GITHUB_OUTPUT"
+          done
+
+      - name: Get AKS Credentials
+        run: |
+          az aks get-credentials \
+            --resource-group ${{ steps.names.outputs.rg }} \
+            --name ${{ steps.names.outputs.aks }} \
+            --overwrite-existing
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Pre-delete KEDA-managed resources (avoids .spec.replicas conflict)
+        run: |
+          kubectl delete deployment stream-consumer -n ${{ env.NAMESPACE }} --ignore-not-found
+          kubectl delete scaledobject stream-consumer -n ${{ env.NAMESPACE }} --ignore-not-found
+          kubectl delete triggerauthentication stream-consumer-auth -n ${{ env.NAMESPACE }} --ignore-not-found
+
+      - name: Helm Upgrade
+        run: |
+          helm upgrade --install aks-stream ${{ env.HELM_CHART }} \
+            --namespace ${{ env.NAMESPACE }} \
+            --create-namespace \
+            --values k8s/base/values.yaml \
+            --values k8s/values/values-${{ inputs.network_mode }}.yaml \
+            --values k8s/values/values-${{ inputs.domain_mode }}.yaml \
+            --set global.environment=${{ inputs.environment }} \
+            --set global.networkMode=${{ inputs.network_mode }} \
+            --set global.domainMode=${{ inputs.domain_mode }} \
+            --set global.acrLoginServer=${{ steps.names.outputs.acr }}.azurecr.io \
+            --set global.imageTag=${{ inputs.image_tag }} \
+            --set eventGenerator.workloadIdentity.clientId=${{ steps.wi.outputs.event_generator }} \
+            --set eventGenerator.rate=${{ inputs.event_generator_rate }} \
+            --set eventGenerator.anomalyProfile=${{ inputs.anomaly_profile }} \
+            --set streamConsumer.workloadIdentity.clientId=${{ steps.wi.outputs.stream_consumer }} \
+            --set anomalyInferenceApi.workloadIdentity.clientId=${{ steps.wi.outputs.anomaly_inference_api }} \
+            --set alertingService.workloadIdentity.clientId=${{ steps.wi.outputs.alerting_service }} \
+            --set streamConsumer.keda.eventHubNamespace=${{ steps.names.outputs.eventhub_ns }} \
+            --set streamConsumer.keda.checkpointStorageAccount=${{ steps.names.outputs.storage }} \
+            --wait \
+            --timeout 10m
+
+      - name: Verify deployment
+        run: |
+          kubectl -n ${{ env.NAMESPACE }} rollout status deployment/anomaly-inference-api --timeout=120s
+          kubectl -n ${{ env.NAMESPACE }} rollout status deployment/stream-consumer --timeout=120s
+          kubectl -n ${{ env.NAMESPACE }} get pods

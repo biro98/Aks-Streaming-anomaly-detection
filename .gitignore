@@ -1,0 +1,88 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+.venv/
+venv/
+.uv/
+uv.lock
+
+# Certificates — .pem files inside venvs trigger OneDrive/Defender compliance flags
+*.pem
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraform.lock.hcl
+backend.tfbackend
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/settings.json
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+docker-compose.override.yml
+
+# Node / Dashboard
+node_modules/
+package-lock.json
+services/dashboard/dist/
+services/dashboard/.env.local
+
+# Models
+models/**/*.joblib
+models/**/*.pkl
+!models/**/.gitkeep
+
+# Logs
+*.log
+
+# Coverage
+htmlcov/
+
+# Generated data
+data/
+.coverage
+.coverage.*
+coverage.xml
+
+# mypy
+.mypy_cache/
+
+# pytest
+.pytest_cache/
+
+# ruff
+.ruff_cache/
+
+# Helm
+k8s/charts/
+*.tgz
+
+# Secrets — never commit
+**/secrets.yaml
+**/secrets.yml

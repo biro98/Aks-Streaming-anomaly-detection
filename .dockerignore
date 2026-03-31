@@ -1,0 +1,30 @@
+# Ignore version control
+.git/
+.github/
+
+# Ignore docs
+docs/
+
+# Ignore IDE
+.vscode/
+.idea/
+
+# Ignore Terraform state/plans
+infra/terraform/.terraform/
+infra/terraform/*.plan
+infra/terraform/*.tfstate*
+
+# Ignore Python caches
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+
+# Ignore node_modules (built inside Docker)
+**/node_modules/
+
+# Ignore runner
+runner/
+
+# Explicitly include dist for prebuild
+!services/dashboard/dist/

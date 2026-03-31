@@ -1,0 +1,94 @@
+name: Docker Build & Push
+
+on:
+  # Run after Terraform completes (ensures ACR exists before pushing images)
+  workflow_run:
+    workflows: ["Terraform"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      service:
+        description: "Service to build (or 'all')"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - all
+          - event-generator
+          - stream-consumer
+          - anomaly-inference-api
+          - alerting-service
+          - dashboard
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  detect-changes:
+    name: Detect Changes
+    # Only run if terraform succeeded or this is a manual dispatch
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
+    outputs:
+      services: ${{ steps.changes.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: changes
+        run: |
+          if [ "${{ github.event.inputs.service }}" = "all" ] || [ -z "${{ github.event.inputs.service }}" ]; then
+            CHANGED=$(git diff --name-only HEAD~1 HEAD | grep -oP 'services/\K[^/]+' | sort -u | jq -Rnc '[inputs]')
+            # If shared lib changed, build all services
+            if git diff --name-only HEAD~1 HEAD | grep -q '^shared/'; then
+              CHANGED='["event-generator","stream-consumer","anomaly-inference-api","alerting-service","dashboard"]'
+            fi
+            # Default to all if empty
+            if [ "$CHANGED" = "[]" ] || [ -z "$CHANGED" ]; then
+              CHANGED='["event-generator","stream-consumer","anomaly-inference-api","alerting-service","dashboard"]'
+            fi
+          else
+            CHANGED='["${{ github.event.inputs.service }}"]'
+          fi
+          echo "services=$CHANGED" >> "$GITHUB_OUTPUT"
+
+  build-push:
+    name: Build ${{ matrix.service }}
+    needs: detect-changes
+    if: needs.detect-changes.outputs.services != '[]'
+    runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
+    strategy:
+      matrix:
+        service: ${{ fromJson(needs.detect-changes.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure Login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: ACR Login
+        run: az acr login --name ${{ secrets.ACR_NAME }}
+
+      - name: Build and push
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: |
+          IMAGE="${{ secrets.ACR_NAME }}.azurecr.io/${{ matrix.service }}:${{ github.sha }}"
+          IMAGE_LATEST="${{ secrets.ACR_NAME }}.azurecr.io/${{ matrix.service }}:latest"
+          docker build \
+            --platform linux/amd64 \
+            --provenance=false \
+            -t "$IMAGE" \
+            -t "$IMAGE_LATEST" \
+            -f "services/${{ matrix.service }}/Dockerfile" \
+            .
+          docker push "$IMAGE"
+          docker push "$IMAGE_LATEST"

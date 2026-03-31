@@ -1,0 +1,26 @@
+[project]
+name = "anomaly-inference-api"
+version = "0.1.0"
+description = "FastAPI anomaly scoring service"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115,<1",
+    "uvicorn[standard]>=0.34,<1",
+    "pydantic>=2.10,<3",
+    "structlog>=24.4,<26",
+    "prometheus-client>=0.21,<1",
+    "scikit-learn>=1.6,<2",
+    "numpy>=2.2,<3",
+    "joblib>=1.4,<2",
+    "common",
+]
+
+[tool.uv.sources]
+common = { path = "../../shared/python", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

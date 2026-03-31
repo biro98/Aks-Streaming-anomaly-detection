@@ -1,0 +1,10 @@
+# Values overlay for manufacturing domain
+global:
+  domainMode: manufacturing
+
+eventGenerator:
+  rate: 10
+  anomalyProfile: normal
+
+anomalyInferenceApi:
+  replicaCount: 2

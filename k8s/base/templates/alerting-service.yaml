@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: alerting-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: alerting-service
+    app.kubernetes.io/part-of: aks-stream
+spec:
+  replicas: {{ .Values.alertingService.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alerting-service
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: alerting-service
+        azure.workload.identity/use: "true"
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8081"
+    spec:
+      serviceAccountName: alerting-service
+      containers:
+        - name: alerting-service
+          image: "{{ .Values.global.acrLoginServer }}/{{ .Values.alertingService.image }}:{{ .Values.global.imageTag }}"
+          ports:
+            - containerPort: 8082
+              name: http
+            - containerPort: 8081
+              name: metrics
+          envFrom:
+            - configMapRef:
+                name: aks-stream-config
+          resources:
+            {{- toYaml .Values.alertingService.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: alerting-service
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: alerting-service
+  ports:
+    - port: 8082
+      targetPort: 8082
+      name: http
+    - port: 8081
+      targetPort: 8081
+      name: metrics

@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    name: Lint & Test
+    runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install shared library
+        run: uv pip install --system -e shared/python[dev]
+
+      - name: Ruff lint
+        run: uvx ruff check .
+
+      - name: Ruff format check
+        run: uvx ruff format --check .
+
+      - name: Mypy
+        run: |
+          uvx mypy shared/python --ignore-missing-imports
+          for svc in services/anomaly-inference-api services/stream-consumer services/alerting-service services/event-generator; do
+            echo "::group::Mypy ${svc}"
+            uvx mypy "${svc}" --ignore-missing-imports
+            echo "::endgroup::"
+          done
+
+      - name: Pytest
+        run: |
+          uv pip install --system pytest httpx
+          for svc in services/*/; do
+            if [ -d "${svc}tests" ]; then
+              echo "::group::Testing ${svc}"
+              uv pip install --system -e "${svc}" 2>/dev/null || true
+              (cd "${svc}" && python -m pytest tests -v --tb=short)
+              echo "::endgroup::"
+            fi
+          done
+
+  helm-lint:
+    name: Helm Lint
+    runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+      - name: Lint chart
+        run: helm lint k8s/base --values k8s/base/values.yaml
+
+  dashboard-build:
+    name: Dashboard Build
+    runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
+    defaults:
+      run:
+        working-directory: services/dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install
+      - run: npm run build
+      - run: npm run lint 2>/dev/null || true

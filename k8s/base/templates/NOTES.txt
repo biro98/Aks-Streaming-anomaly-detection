@@ -1,0 +1,16 @@
+AKS Streaming Anomaly Detection deployed.
+
+Network mode : {{ .Values.global.networkMode }}
+Domain mode  : {{ .Values.global.domainMode }}
+Environment  : {{ .Values.global.environment }}
+
+Services:
+  - event-generator   : {{ .Values.eventGenerator.replicaCount }} replica(s)
+  - stream-consumer    : {{ .Values.streamConsumer.replicaCount }} replica(s), KEDA={{ .Values.streamConsumer.keda.enabled }}
+  - anomaly-inference  : {{ .Values.anomalyInferenceApi.replicaCount }} replica(s)
+  - alerting-service   : {{ .Values.alertingService.replicaCount }} replica(s)
+  - dashboard          : {{ .Values.dashboard.replicaCount }} replica(s)
+
+{{- if .Values.ingress.enabled }}
+Ingress: {{ .Values.ingress.className }} → {{ .Values.ingress.host | default "<no host>" }}
+{{- end }}

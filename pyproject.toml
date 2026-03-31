@@ -1,0 +1,42 @@
+[project]
+name = "aks-streaming-anomaly-detection"
+version = "0.1.0"
+description = "Real-time anomaly detection on AKS with Event Hubs, KEDA, and Python"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+src = ["services", "shared", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "SIM", "TCH"]
+ignore = ["E501", "TC003"]  # TC003: Pydantic models need datetime at runtime, not just TYPE_CHECKING
+
+[tool.ruff.lint.isort]
+known-first-party = ["common"]
+
+[tool.mypy]
+python_version = "3.12"
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["pydantic.*", "pydantic_settings.*"]
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+module = "common.*"
+disallow_untyped_defs = true
+
+[[tool.mypy.overrides]]
+module = "main"
+warn_return_any = false
+
+[tool.pytest.ini_options]
+testpaths = ["services"]
+asyncio_mode = "auto"
+filterwarnings = ["ignore::DeprecationWarning"]

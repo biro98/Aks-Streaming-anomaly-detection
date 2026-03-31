@@ -1,0 +1,11 @@
+# Values overlay for public network mode
+global:
+  networkMode: public
+
+ingress:
+  enabled: true
+  className: webapprouting.kubernetes.azure.com
+  tls: false
+
+networkPolicies:
+  enabled: true

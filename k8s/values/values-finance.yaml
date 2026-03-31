@@ -1,0 +1,10 @@
+# Values overlay for finance domain
+global:
+  domainMode: finance
+
+eventGenerator:
+  rate: 50
+  anomalyProfile: normal
+
+anomalyInferenceApi:
+  replicaCount: 3

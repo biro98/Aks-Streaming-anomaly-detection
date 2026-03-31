@@ -1,0 +1,8 @@
+temperature
+pressure
+vibration
+flow_rate
+power_kw
+throughput
+temp_rolling_mean
+vibration_rolling_std

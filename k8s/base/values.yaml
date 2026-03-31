@@ -1,0 +1,91 @@
+global:
+  environment: dev
+  networkMode: public
+  domainMode: manufacturing
+  acrLoginServer: ""
+  imageTag: latest
+
+eventGenerator:
+  replicaCount: 1
+  image: event-generator
+  rate: 10
+  anomalyProfile: normal
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  workloadIdentity:
+    clientId: ""
+
+streamConsumer:
+  replicaCount: 1
+  image: stream-consumer
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  workloadIdentity:
+    clientId: ""
+  keda:
+    enabled: true
+    minReplicaCount: 1
+    maxReplicaCount: 10
+    consumerGroup: stream-consumer
+    eventHubNamespace: ""
+    eventHubName: events
+    checkpointStorageAccount: ""
+    checkpointContainer: checkpoints
+
+anomalyInferenceApi:
+  replicaCount: 2
+  image: anomaly-inference-api
+  port: 8000
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  workloadIdentity:
+    clientId: ""
+
+alertingService:
+  replicaCount: 1
+  image: alerting-service
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  workloadIdentity:
+    clientId: ""
+
+dashboard:
+  replicaCount: 1
+  image: dashboard
+  port: 8080
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 200m
+      memory: 128Mi
+
+ingress:
+  enabled: true
+  className: webapprouting.kubernetes.azure.com
+  host: ""
+  tls: false
+
+networkPolicies:
+  enabled: true

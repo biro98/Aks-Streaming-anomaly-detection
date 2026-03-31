@@ -1,0 +1,355 @@
+# Architecture
+
+---
+
+## 1. Public Deployment Architecture
+
+```mermaid
+flowchart TB
+    subgraph Internet
+        USER[Operator / Browser]
+        GH[GitHub Actions<br/>Self-Hosted Runner]
+    end
+
+    subgraph Azure["Azure — West Europe"]
+        subgraph RG["rg-aks-stream-dev-weu-001"]
+            subgraph VNet["VNet 10.0.0.0/16"]
+                subgraph AKSSub["snet-aks 10.0.0.0/22"]
+                    subgraph AKS["AKS Cluster (public API)"]
+                        NGINX[Web App Routing<br/>Managed NGINX Ingress<br/>External LB]
+                        EG[Event Generator]
+                        SC[Stream Consumer<br/>KEDA-scaled]
+                        API[Anomaly Inference API<br/>FastAPI :8000]
+                        ALERT[Alerting Service<br/>HTTP :8082]
+                        DASH[Dashboard<br/>React SPA :80]
+                    end
+                end
+            end
+
+            EH[(Event Hubs<br/>public access)]
+            BLOB[(ADLS Gen2<br/>public access)]
+            KV[(Key Vault<br/>public access)]
+            ACR[(ACR<br/>public access)]
+            LOG[(Log Analytics +<br/>App Insights)]
+        end
+
+        STATE[(State Storage<br/>sttfstateaksstreamweu001)]
+    end
+
+    USER -->|HTTPS| NGINX
+    NGINX -->|/| DASH
+    NGINX -->|/api| API
+    GH -->|OIDC + az login| AKS
+    GH -->|docker push| ACR
+    GH -->|terraform apply| STATE
+
+    EG -->|publish events| EH
+    EH -->|consume| SC
+    SC -->|POST /score| API
+    SC -->|persist raw/scored/DLQ| BLOB
+    SC -->|POST anomalies| ALERT
+    API -.->|Workload Identity| KV
+    SC -.->|Workload Identity| EH
+    SC -.->|Workload Identity| BLOB
+    AKS -.->|pull images| ACR
+    AKS -.->|logs + metrics| LOG
+
+    style AKS fill:#e1f5fe,stroke:#0277bd
+    style Internet fill:#fff3e0,stroke:#e65100
+    style Azure fill:#e8f5e9,stroke:#2e7d32
+```
+
+**Key characteristics — public mode:**
+- AKS API server is publicly accessible (optionally restricted by `allowed_api_server_cidrs`)
+- All PaaS services (Event Hubs, Storage, Key Vault, ACR) are publicly accessible
+- AKS Web App Routing add-on provides a managed NGINX Ingress Controller with an external Azure Load Balancer
+- NSG on the AKS subnet allows inbound HTTP (80) and HTTPS (443) from Internet
+- GitHub-hosted runners are disabled for this enterprise repository; all CI/CD runs on a self-hosted runner VM
+- Suitable for dev/demo environments
+
+---
+
+## 2. Private Deployment Architecture
+
+```mermaid
+flowchart TB
+    subgraph Internet
+        USER[Operator via VPN /<br/>Azure Bastion]
+        GH_CLOUD[GitHub.com]
+    end
+
+    subgraph Azure["Azure — West Europe"]
+        subgraph RunnerRG["rg-gh-runner-aks-streaming-anomaly-detection"]
+            RUNNER[Self-Hosted Runner VM<br/>Ubuntu 24.04<br/>Docker + kubectl + Helm]
+        end
+
+        subgraph RG["rg-aks-stream-dev-weu-001"]
+            subgraph VNet["VNet 10.0.0.0/16"]
+                subgraph AKSSub["snet-aks 10.0.0.0/22"]
+                    subgraph AKS["AKS Cluster (private API)"]
+                        NGINX[Web App Routing<br/>Managed NGINX Ingress<br/>Internal LB]
+                        EG[Event Generator]
+                        SC[Stream Consumer<br/>KEDA-scaled]
+                        API[Anomaly Inference API<br/>FastAPI :8000]
+                        ALERT[Alerting Service<br/>HTTP :8082]
+                        DASH[Dashboard<br/>React SPA :80]
+                    end
+                end
+                subgraph PESub["snet-pe 10.0.4.0/24"]
+                    PE_ACR[PE: ACR]
+                    PE_KV[PE: Key Vault]
+                    PE_BLOB[PE: Storage]
+                end
+            end
+
+            EH[(Event Hubs<br/>VNet svc endpoint)]
+            BLOB[(ADLS Gen2<br/>private endpoint)]
+            KV[(Key Vault<br/>private endpoint)]
+            ACR[(ACR<br/>private endpoint)]
+            LOG[(Log Analytics +<br/>App Insights)]
+            DNS[Private DNS Zones]
+        end
+
+        STATE[(State Storage<br/>sttfstateaksstreamweu001)]
+    end
+
+    GH_CLOUD -->|webhook trigger| RUNNER
+    RUNNER -->|OIDC + az login| AKS
+    RUNNER -->|docker push| ACR
+    RUNNER -->|terraform apply| STATE
+    USER -->|VPN / Bastion| NGINX
+
+    NGINX -->|/| DASH
+    NGINX -->|/api| API
+    EG -->|publish events| EH
+    EH -->|consume| SC
+    SC -->|POST /score| API
+    SC -->|persist raw/scored/DLQ| BLOB
+    SC -->|POST anomalies| ALERT
+
+    PE_ACR -.->|private link| ACR
+    PE_KV -.->|private link| KV
+    PE_BLOB -.->|private link| BLOB
+    DNS -.->|resolve| PE_ACR
+    DNS -.->|resolve| PE_KV
+    DNS -.->|resolve| PE_BLOB
+
+    AKS -.->|pull images via PE| ACR
+    AKS -.->|logs + metrics| LOG
+
+    style AKS fill:#e1f5fe,stroke:#0277bd
+    style PESub fill:#fce4ec,stroke:#c62828
+    style Internet fill:#fff3e0,stroke:#e65100
+    style Azure fill:#e8f5e9,stroke:#2e7d32
+    style RunnerRG fill:#f3e5f5,stroke:#6a1b9a
+```
+
+**Key characteristics — private mode:**
+- AKS API server is private (accessible only from within the VNet)
+- All PaaS services use private endpoints in the `snet-pe` subnet
+- AKS Web App Routing add-on provides a managed NGINX Ingress Controller with an internal Azure Load Balancer (no public IP)
+- Self-hosted runner VM with VNet access runs all CI/CD
+- Private DNS zones resolve `*.privatelink.*` records
+- Operator access via VPN, ExpressRoute, or Azure Bastion
+- Suitable for production / security-hardened environments
+
+---
+
+## 3. Python Services — Code Flow
+
+```mermaid
+flowchart TD
+    subgraph EG["event-generator"]
+        EG_CLI[Typer CLI: main.py] -->|--rate, --domain| EG_LOOP[Generate Loop]
+        EG_LOOP -->|domain_mode?| EG_MFG{manufacturing}
+        EG_LOOP -->|domain_mode?| EG_FIN{finance}
+        EG_MFG -->|ManufacturingEvent| EG_PROF[Apply Anomaly Profile<br/>normal / burst / drift /<br/>noisy / incident-replay]
+        EG_FIN -->|FinanceEvent| EG_PROF
+        EG_PROF -->|serialize JSON| EG_SEND[EventHubProducerClient<br/>send_batch]
+    end
+
+    subgraph SC["stream-consumer"]
+        SC_RECV[EventHubConsumerClient<br/>on_event callback] -->|raw JSON| SC_VALIDATE[Schema Validation<br/>Pydantic parse]
+        SC_VALIDATE -->|valid| SC_FEAT[Feature Engineering<br/>compute_manufacturing_features<br/>compute_finance_features]
+        SC_VALIDATE -->|invalid| SC_DLQ[Persist to dead-letter<br/>blob container]
+        SC_FEAT -->|feature dict| SC_CALL[HTTP POST /score<br/>to Inference API<br/>tenacity retry 3×]
+        SC_CALL -->|ScoredEvent| SC_PERSIST[Persist to ADLS Gen2<br/>raw-events / scored-events]
+        SC_CALL -->|anomaly_label != normal| SC_ALERT[HTTP POST to<br/>Alerting Service :8082]
+        SC_PERSIST --> SC_METRICS[Prometheus Metrics<br/>events_ingested_total<br/>events_scored_total<br/>processing_lag_seconds]
+    end
+
+    subgraph API["anomaly-inference-api"]
+        API_START[FastAPI startup] -->|domain_mode| API_LOAD[load_model]
+        API_LOAD -->|joblib exists?| API_ML[MLModel<br/>IsolationForest]
+        API_LOAD -->|fallback| API_RULES[RulesModel<br/>threshold-based]
+        API_SCORE[POST /score] -->|feature dict| API_MODEL[model.score]
+        API_MODEL -->|anomaly_score,<br/>label, reasons| API_RESP[ScoredEvent response]
+        API_MODEL -->|store in ring buffer| API_RING[In-Memory Ring Buffer<br/>deque maxlen=10k]
+        API_STATUS[GET /status] -->|aggregated KPIs| API_RING
+        API_TS[GET /scores/timeseries] -->|bucketed time-series| API_RING
+        API_RECENT[GET /scores/recent] -->|raw scored events| API_RING
+        API_HEALTH[GET /health] -->|200 OK| API_LIVE[Liveness]
+        API_READY[GET /ready] -->|model loaded?| API_READINESS[Readiness]
+        API_METRICS[GET /metrics] -->|prometheus| API_PROM[inference_latency_seconds<br/>events_scored_total]
+    end
+
+    subgraph ALERT["alerting-service"]
+        ALERT_HTTP[HTTP POST :8082] -->|scored JSON| ALERT_CHECK{anomaly_label<br/>== normal?}
+        ALERT_CHECK -->|yes| ALERT_SKIP[Skip]
+        ALERT_CHECK -->|no| ALERT_DEDUP[Cooldown Check<br/>5 min per entity]
+        ALERT_DEDUP -->|cooled down| ALERT_SUPPRESS[Suppress]
+        ALERT_DEDUP -->|fire| ALERT_SINK[Alert Sinks]
+        ALERT_SINK --> ALERT_LOG[Log Sink<br/>structlog warning]
+        ALERT_SINK --> ALERT_WEBHOOK[Webhook Sink<br/>httpx POST]
+        ALERT_SINK --> ALERT_PROM[Prometheus<br/>anomalies_detected_total]
+    end
+
+    subgraph SHARED["shared/python/common"]
+        CFG[config.py<br/>Pydantic BaseSettings]
+        LOG_LIB[logging.py<br/>structlog setup]
+        TEL[telemetry.py<br/>Prometheus counters/histograms]
+        SCH_MFG[schemas/manufacturing.py]
+        SCH_FIN[schemas/finance.py]
+        SCH_SC[schemas/scored.py]
+        FE[feature_engineering/]
+        MI[model_interfaces/<br/>AnomalyModel ABC]
+    end
+
+    EG_SEND -->|Event Hubs| SC_RECV
+    SC_CALL -->|HTTP| API_SCORE
+    SC_ALERT -->|HTTP| ALERT_HTTP
+    EG_CLI -.->|imports| CFG
+    SC_RECV -.->|imports| SCH_MFG
+    SC_RECV -.->|imports| SCH_FIN
+    SC_FEAT -.->|imports| FE
+    API_LOAD -.->|imports| MI
+    API_RESP -.->|imports| SCH_SC
+    ALERT_HTTP -.->|imports| TEL
+
+    style SHARED fill:#f3e5f5,stroke:#6a1b9a
+    style EG fill:#e3f2fd,stroke:#1565c0
+    style SC fill:#e8f5e9,stroke:#2e7d32
+    style API fill:#fff3e0,stroke:#e65100
+    style ALERT fill:#fce4ec,stroke:#c62828
+```
+
+### Service responsibilities
+
+| Service | Entry Point | Protocol | Key Dependencies |
+|---------|-------------|----------|------------------|
+| **event-generator** | `main.py` (Typer CLI) | Event Hubs producer | `azure-eventhub`, `common.schemas` |
+| **stream-consumer** | `main.py` | Event Hubs consumer → HTTP | `azure-eventhub`, `httpx`, `tenacity`, `common.feature_engineering` |
+| **anomaly-inference-api** | `main.py` (FastAPI) | HTTP REST | `fastapi`, `joblib`, `scikit-learn`, `common.model_interfaces` |
+| **dashboard** | `index.html` (React SPA) | HTTP static + `/api/*` via ingress | `react`, `recharts`, `vite` |
+| **alerting-service** | `main.py` (HTTP server) | HTTP POST in | `httpx`, `common.telemetry` |
+
+### Shared library dependency graph
+
+```mermaid
+graph TD
+    CFG[common.config] --> PYDANTIC[pydantic-settings]
+    LOG[common.logging] --> STRUCTLOG[structlog]
+    TEL[common.telemetry] --> PROM[prometheus-client]
+    SCH[common.schemas.*] --> PYDANTIC
+    FE[common.feature_engineering] --> SCH
+    MI[common.model_interfaces] --> JOBLIB[joblib / sklearn]
+    MI --> SCH
+```
+
+---
+
+## 4. Dashboard (React SPA) — UI Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        APP[App.tsx<br/>Root Component]
+        APP --> HEADER[Header Bar<br/>Status Pills + Live Indicator]
+        APP --> KPI[KPI Cards Row]
+        APP --> CHARTS[Charts Grid]
+        APP --> TABLE[Alert Table]
+
+        KPI --> C1["Events / sec"]
+        KPI --> C2["Anomaly Rate %"]
+        KPI --> C3["Total Anomalies"]
+        KPI --> C4["Active Alerts"]
+
+        CHARTS --> CH1[Event Throughput<br/>AreaChart]
+        CHARTS --> CH2[Anomaly Rate<br/>AreaChart]
+        CHARTS --> CH3[Score Timeline<br/>ScatterChart]
+        CHARTS --> CH4[Score Distribution<br/>Histogram BarChart]
+        CHARTS --> CH5[Top Features<br/>Horizontal BarChart]
+        CHARTS --> CH6[Anomaly Count<br/>BarChart]
+        CHARTS --> CH7[Score Trends<br/>LineChart avg+max]
+    end
+
+    subgraph K8S["Kubernetes (aks-stream namespace)"]
+        ING[Web App Routing<br/>Managed NGINX Ingress]
+        DASH_POD[Dashboard Pod<br/>nginx :8080]
+        API_SVC[anomaly-inference-api<br/>Service :8000]
+    end
+
+    Browser -->|GET /| ING
+    ING -->|/(.*)| DASH_POD
+    DASH_POD -->|serve React bundle| Browser
+    Browser -->|fetch /api/*| ING
+    ING -->|rewrite /api/(.*) → /$1| API_SVC
+    API_SVC -->|GET /status<br/>GET /scores/timeseries<br/>GET /scores/recent| Browser
+
+    style Browser fill:#e3f2fd,stroke:#1565c0
+    style K8S fill:#e8f5e9,stroke:#2e7d32
+```
+
+### UI build pipeline
+
+```mermaid
+flowchart LR
+    SRC["src/<br/>main.tsx + App.tsx"] -->|npm run build| VITE[Vite 6<br/>TypeScript → JS]
+    VITE -->|dist/| STATIC[Static Bundle<br/>index.html + assets/]
+    STATIC -->|COPY into| NGINX[Docker: nginx:alpine<br/>Multi-stage build]
+    NGINX -->|port 80| READY[Ready to deploy]
+
+    style SRC fill:#fff3e0,stroke:#e65100
+    style NGINX fill:#e1f5fe,stroke:#0277bd
+```
+
+### Request flow
+
+1. Browser loads `index.html` via the managed NGINX ingress (`/` → dashboard pod)
+2. React SPA mounts and polls three API endpoints every 3 seconds:
+   - `GET /api/status` → aggregated KPIs (events/sec, anomaly rate, total anomalies, recent alerts)
+   - `GET /api/scores/timeseries?minutes=5&bucket_seconds=10` → bucketed time-series for charts
+   - `GET /api/scores/recent?minutes=5` → raw scored events for scatter plot and feature analysis
+3. Ingress rewrites `/api/(.*)` → `/$1` and forwards to the `anomaly-inference-api` Service
+4. The inference API serves metrics from an in-memory ring buffer (last 10k scored events)
+5. Recharts renders 7 interactive charts: throughput, anomaly rate, score timeline, score distribution, top features, anomaly count, and score trend lines
+6. Alert table shows recent anomalies with severity badges and reason codes
+
+---
+
+## 5. Network Modes Comparison
+
+| Feature                  | `public`            | `private`                      |
+| ------------------------ | ------------------- | ------------------------------ |
+| AKS API server           | Public endpoint     | Private endpoint               |
+| ACR                      | Public access        | Private endpoint               |
+| Key Vault                | Public access        | Private endpoint               |
+| Event Hubs               | Public access        | VNet service endpoint          |
+| Storage                  | Public access        | Private endpoint               |
+| GitHub runner             | GitHub-hosted OK     | Self-hosted runner inside VNet |
+| Ingress                  | Web App Routing (external LB) | Web App Routing (internal LB)  |
+
+The `network_mode` variable in Terraform drives all these toggles from a single parameter.
+
+## 6. Domain Modes
+
+- **manufacturing**: Sensor telemetry — temperature, pressure, vibration, flow rate, power, throughput.
+- **finance**: Transaction fraud detection — amount, velocity, distance, card-present flag.
+
+## 7. Authentication
+
+All service-to-Azure communication uses **Workload Identity** (federated OIDC credentials on managed identities). No secrets are stored or mounted in pods.
+
+## 8. Autoscaling
+
+KEDA `ScaledObject` on the stream-consumer deployment scales pods based on Event Hubs consumer group lag.

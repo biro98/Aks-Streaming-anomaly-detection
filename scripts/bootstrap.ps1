@@ -120,6 +120,25 @@ else {
     Write-Ok "Storage account '$STATE_SA' created."
 }
 
+# Ensure current user has data-plane access before creating the container
+$SA_SCOPE = "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$STATE_RG/providers/Microsoft.Storage/storageAccounts/$STATE_SA"
+$ErrorActionPreference = "SilentlyContinue"
+$CURRENT_USER_ID = (az ad signed-in-user show --query id -o tsv 2>&1 | Where-Object { $_ -notmatch "^(WARNING|ERROR)" })
+$ErrorActionPreference = "Stop"
+if ($CURRENT_USER_ID) {
+    $CURRENT_USER_ID = $CURRENT_USER_ID.Trim()
+    $oldPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    $userBlobCheck = (az role assignment list --assignee $CURRENT_USER_ID --role "Storage Blob Data Contributor" --scope $SA_SCOPE --query "[0].id" -o tsv 2>$null)
+    $ErrorActionPreference = $oldPref
+    if (-not $userBlobCheck -or $userBlobCheck.Trim() -eq "") {
+        Write-Do "Assigning 'Storage Blob Data Contributor' to current user on state storage..."
+        Invoke-Az @("role", "assignment", "create", "--assignee-object-id", $CURRENT_USER_ID, "--assignee-principal-type", "User", "--role", "Storage Blob Data Contributor", "--scope", $SA_SCOPE, "--output", "none")
+        Write-Ok "Role assigned. Waiting 15s for RBAC propagation..."
+        Start-Sleep -Seconds 15
+    }
+}
+
 $oldPref = $ErrorActionPreference
 $ErrorActionPreference = "SilentlyContinue"
 $containerCheck = (az storage container exists --name $STATE_CONTAINER --account-name $STATE_SA --auth-mode login --query exists -o tsv 2>$null)
@@ -129,7 +148,22 @@ if ($containerCheck -eq "true") {
 }
 else {
     Write-Do "Creating container '$STATE_CONTAINER'..."
-    Invoke-Az @("storage", "container", "create", "--name", $STATE_CONTAINER, "--account-name", $STATE_SA, "--auth-mode", "login", "--output", "none")
+    $maxRetries = 6
+    $created = $false
+    for ($i = 1; $i -le $maxRetries; $i++) {
+        $ErrorActionPreference = "SilentlyContinue"
+        $null = az storage container create --name $STATE_CONTAINER --account-name $STATE_SA --auth-mode login --output none 2>$null
+        $rc = $LASTEXITCODE
+        $ErrorActionPreference = "Stop"
+        if ($rc -eq 0) { $created = $true; break }
+        if ($i -lt $maxRetries) {
+            Write-Host "  [....] RBAC not propagated yet, retrying in 10s ($i/$maxRetries)..." -ForegroundColor Yellow
+            Start-Sleep -Seconds 10
+        }
+    }
+    if (-not $created) {
+        Write-Err "Failed to create container '$STATE_CONTAINER' after $maxRetries retries. Check RBAC roles on '$STATE_SA'."
+    }
     Write-Ok "Container '$STATE_CONTAINER' created."
 }
 
@@ -255,17 +289,11 @@ Add-RoleAssignmentIfMissing -RoleName "Storage Blob Data Contributor"
 Add-RoleAssignmentIfMissing -RoleName "User Access Administrator"
 
 # Assign Storage Blob Data Contributor to the current user for local terraform init
+# (already done in Step 1 if needed — verify here for idempotency)
 Write-Host ""
-Write-Host "  Granting current user access to state storage..."
-$oldPref = $ErrorActionPreference
-$ErrorActionPreference = "SilentlyContinue"
-$CURRENT_USER_ID = (az ad signed-in-user show --query id -o tsv 2>&1 | Where-Object { $_ -notmatch "^(WARNING|ERROR)" })
-$ErrorActionPreference = $oldPref
+Write-Host "  Verifying current user access to state storage..."
 
 if ($CURRENT_USER_ID) {
-    $CURRENT_USER_ID = $CURRENT_USER_ID.Trim()
-    $SA_SCOPE = "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$STATE_RG/providers/Microsoft.Storage/storageAccounts/$STATE_SA"
-
     $oldPref = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     $userCheck = (az role assignment list --assignee $CURRENT_USER_ID --role "Storage Blob Data Contributor" --scope $SA_SCOPE --query "[0].id" -o tsv 2>$null)
@@ -312,7 +340,7 @@ Write-Host "----------------------------------------------------------------"
 Write-Host "  Step 5/5 - Backend Config File"
 Write-Host "----------------------------------------------------------------"
 
-$backendPath = Join-Path (Join-Path $PSScriptRoot "..") "backend.tfbackend"
+$backendPath = Join-Path (Join-Path $PSScriptRoot "..") "infra" | Join-Path -ChildPath "terraform" | Join-Path -ChildPath "backend.tfbackend"
 $lines = @(
     "resource_group_name  = `"$STATE_RG`""
     "storage_account_name = `"$STATE_SA`""
@@ -339,6 +367,7 @@ Write-Host "  App client ID        = $APP_ID"
 Write-Host "  SP object ID         = $SP_OBJECT_ID"
 Write-Host ""
 Write-Host "Next steps:"
+Write-Host "  cd infra/terraform"
 Write-Host "  terraform init -backend-config=backend.tfbackend"
-Write-Host "  terraform plan -var-file=var_files/prod.tfvars"
+Write-Host "  terraform plan -var-file=envs/dev/terraform.tfvars"
 Write-Host ""

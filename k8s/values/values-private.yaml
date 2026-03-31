@@ -1,0 +1,11 @@
+# Values overlay for private network mode
+global:
+  networkMode: private
+
+ingress:
+  enabled: true
+  className: nginx
+  tls: true
+
+networkPolicies:
+  enabled: true

@@ -1,0 +1,6 @@
+amount
+tx_velocity_1h
+tx_velocity_24h
+avg_amount_30d
+distance_from_home_km
+time_since_last_tx_s
