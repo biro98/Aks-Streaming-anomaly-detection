@@ -35,7 +35,8 @@ This project follows these security practices:
 - **Private networking** — Private mode deploys with Private Endpoints,
   private AKS API server, and Private DNS zones.
 - **Dependency management** — Dependencies are pinned with upper-bound
-  constraints. Dependabot monitors for updates.
+  constraints. Dependabot monitors npm, Terraform, and GitHub Actions
+  for updates (Python uses loose ranges resolved at install time).
 - **Pre-commit hooks** — Private key detection, large file prevention,
   and lint checks run on every commit.
 - **Branch protection** — `main` requires PR reviews and passing CI checks.

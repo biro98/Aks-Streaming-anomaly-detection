@@ -1,54 +1,33 @@
 version: 2
 updates:
-  # Python dependencies (shared library)
-  - package-ecosystem: pip
-    directory: "/shared/python"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-
-  # Python dependencies (services)
-  - package-ecosystem: pip
-    directory: "/services/anomaly-inference-api"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-
-  - package-ecosystem: pip
-    directory: "/services/stream-consumer"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-
-  - package-ecosystem: pip
-    directory: "/services/alerting-service"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-
-  - package-ecosystem: pip
-    directory: "/services/event-generator"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-
-  # npm (dashboard)
+  # npm (dashboard) — lockfile has pinned versions, real upgrades
   - package-ecosystem: npm
     directory: "/services/dashboard"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    groups:
+      npm-all:
+        patterns: ["*"]
 
-  # Terraform
+  # Terraform providers — monthly, low volume
   - package-ecosystem: terraform
     directory: "/infra/terraform"
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
 
-  # GitHub Actions
+  # GitHub Actions — security-critical version bumps
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    groups:
+      actions-all:
+        patterns: ["*"]
+
+  # Python pip entries removed — pyproject.toml uses loose version
+  # ranges (>=X,<Y) so uv/pip already resolves the latest compatible
+  # version at install time. Dependabot PRs only widen upper bounds,
+  # which is noise. Pin-and-bump via lockfiles if needed later.
