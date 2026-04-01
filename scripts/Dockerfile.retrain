@@ -1,0 +1,22 @@
+FROM python:3.12-slim
+RUN groupadd -r app && useradd -r -g app -d /app -s /sbin/nologin app
+WORKDIR /app
+ENV UV_CACHE_DIR=/tmp/uv-cache
+
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+# Install training dependencies
+RUN uv pip install --system \
+    scikit-learn>=1.6,<2 \
+    numpy>=2.2,<3 \
+    joblib>=1.4,<2 \
+    azure-identity>=1.19,<2 \
+    azure-storage-blob>=12.24,<13
+
+COPY scripts/train_models.py /app/train_models.py
+COPY models /app/models
+
+RUN chown -R app:app /app
+USER app
+
+ENTRYPOINT ["python", "train_models.py"]

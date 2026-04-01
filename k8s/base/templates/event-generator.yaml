@@ -32,4 +32,14 @@ spec:
               value: "{{ .Values.eventGenerator.anomalyProfile }}"
           resources:
             {{- toYaml .Values.eventGenerator.resources | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: ["pgrep", "-f", "python"]
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          livenessProbe:
+            exec:
+              command: ["pgrep", "-f", "python"]
+            initialDelaySeconds: 10
+            periodSeconds: 30
       restartPolicy: Always

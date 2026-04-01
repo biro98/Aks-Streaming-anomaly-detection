@@ -44,12 +44,12 @@ jobs:
 
       - name: Pytest
         run: |
-          uv pip install --system pytest httpx
+          uv pip install --system pytest pytest-cov httpx
           for svc in services/*/; do
             if [ -d "${svc}tests" ]; then
               echo "::group::Testing ${svc}"
               uv pip install --system -e "${svc}" 2>/dev/null || true
-              (cd "${svc}" && python -m pytest tests -v --tb=short)
+              (cd "${svc}" && python -m pytest tests -v --tb=short --cov=. --cov-report=term-missing --cov-fail-under=70)
               echo "::endgroup::"
             fi
           done
@@ -77,4 +77,5 @@ jobs:
           node-version: "22"
       - run: npm install
       - run: npm run build
+      - run: npm test
       - run: npm run lint 2>/dev/null || true

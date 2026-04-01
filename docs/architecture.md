@@ -303,10 +303,10 @@ flowchart LR
     end
 
     Browser -->|GET /| ING
-    ING -->|/(.*)| DASH_POD
+    ING -->|"/(.*)"|DASH_POD
     DASH_POD -->|serve React bundle| Browser
     Browser -->|fetch /api/*| ING
-    ING -->|rewrite /api/(.*) → /$1| API_SVC
+    ING -->|"rewrite /api/(.*) → /$1"| API_SVC
     API_SVC -->|GET /status<br/>GET /scores/timeseries<br/>GET /scores/recent| Browser
 
     style Browser fill:#e3f2fd,stroke:#1565c0
@@ -372,3 +372,26 @@ All service-to-Azure communication uses **Workload Identity** (federated OIDC cr
 ## 8. Autoscaling
 
 KEDA `ScaledObject` on the stream-consumer deployment scales pods based on Event Hubs consumer group lag.
+
+---
+
+## 9. Model Retraining
+
+Models can be retrained via three mechanisms:
+
+| Method | Trigger | Network Mode | How |
+|--------|---------|-------------|-----|
+| **Manual** | Developer runs `scripts/train_models.py` | Both | Local CLI with `--upload` flag to push to Blob Storage |
+| **GitHub Actions** | `retrain.yml` (manual dispatch or weekly schedule) | Both | Trains on runner, uploads to Blob, restarts inference API pod. Private mode uses `az aks command invoke` for the restart. |
+| **K8s CronJob** | Helm-managed schedule (default: weekly Sunday 02:00 UTC) | Both | Runs inside the cluster using the `model-retrain` Docker image with Workload Identity for Blob access |
+
+Each training run produces a version tag (`v<YYYYMMDDTHHMMSS>-<git-sha>`) and uploads artefacts
+to `models/<domain>/<version>/` and `models/<domain>/latest/` in Azure Blob Storage.
+
+The CronJob is disabled by default. Enable it in Helm values:
+```yaml
+modelRetrain:
+  enabled: true
+  schedule: "0 2 * * 0"
+  storageAccount: "<your-storage-account>"
+```

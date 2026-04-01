@@ -1,0 +1,45 @@
+{{- if .Values.modelRetrain.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: model-retrain
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: model-retrain
+    app.kubernetes.io/part-of: aks-stream
+spec:
+  schedule: {{ .Values.modelRetrain.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: model-retrain
+            azure.workload.identity/use: "true"
+        spec:
+          serviceAccountName: anomaly-inference-api
+          restartPolicy: OnFailure
+          containers:
+            - name: retrain
+              image: "{{ .Values.global.acrLoginServer }}/model-retrain:{{ .Values.global.imageTag }}"
+              args:
+                - "--domain"
+                - {{ .Values.global.domainMode | quote }}
+                - "--upload"
+                - "--storage-account"
+                - {{ .Values.modelRetrain.storageAccount | quote }}
+                - "--container"
+                - {{ .Values.modelRetrain.blobContainer | quote }}
+              resources:
+                requests:
+                  cpu: 500m
+                  memory: 1Gi
+                limits:
+                  cpu: "2"
+                  memory: 2Gi
+{{- end }}

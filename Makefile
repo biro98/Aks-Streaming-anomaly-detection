@@ -39,7 +39,7 @@ test: ## Run pytest across all services
 	@for svc in event-generator stream-consumer anomaly-inference-api alerting-service; do \
 		if [ -d "services/$$svc/tests" ]; then \
 			echo "==> Testing $$svc"; \
-			(cd services/$$svc && python -m pytest tests -q); \
+			(cd services/$$svc && python -m pytest tests -q --cov=. --cov-report=term-missing --cov-fail-under=70); \
 		fi; \
 	done
 
@@ -65,6 +65,10 @@ docker-push: ## Tag and push images to ACR
 # ─── Training ──────────────────────────────────────────
 train: ## Train anomaly detection models
 	cd scripts && uv run python train_models.py --domain $(DOMAIN_MODE)
+
+retrain-upload: ## Train + upload models to Azure Blob Storage
+	cd scripts && uv run python train_models.py --domain $(DOMAIN_MODE) \
+		--upload --storage-account $(shell terraform -chdir=$(TF_DIR) output -raw storage_account_name)
 
 # ─── Terraform ─────────────────────────────────────────
 tf-init: ## Terraform init with backend config

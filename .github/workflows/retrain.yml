@@ -1,0 +1,93 @@
+name: Model Retrain
+
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Domain to retrain"
+        type: choice
+        options: [all, manufacturing, finance]
+        default: all
+      network_mode:
+        description: "Network mode (public or private)"
+        type: choice
+        options: [public, private]
+        default: public
+  schedule:
+    - cron: "0 2 * * 0"  # Weekly at 02:00 UTC on Sunday
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  retrain:
+    name: Train & Upload Models
+    runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
+    environment: ${{ github.event.inputs.network_mode == 'private' && 'private' || 'production' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install training dependencies
+        run: uv pip install --system scikit-learn numpy joblib azure-identity azure-storage-blob
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Read Terraform outputs
+        id: tf
+        run: |
+          cd infra/terraform
+          terraform init -backend-config=../../backend.tfbackend -input=false
+          echo "storage_account=$(terraform output -raw storage_account_name)" >> "$GITHUB_OUTPUT"
+          echo "acr_login_server=$(terraform output -raw acr_login_server)" >> "$GITHUB_OUTPUT"
+          echo "resource_group=$(terraform output -raw resource_group_name)" >> "$GITHUB_OUTPUT"
+          echo "aks_name=$(terraform output -raw aks_cluster_name)" >> "$GITHUB_OUTPUT"
+
+      - name: Train models
+        run: |
+          DOMAIN="${{ github.event.inputs.domain || 'all' }}"
+          python scripts/train_models.py \
+            --domain "$DOMAIN" \
+            --upload \
+            --storage-account "${{ steps.tf.outputs.storage_account }}"
+
+      - name: Build & push retrain image
+        run: |
+          ACR="${{ steps.tf.outputs.acr_login_server }}"
+          az acr login --name "${ACR%%.*}"
+          docker build --platform linux/amd64 --provenance=false \
+            -t "$ACR/model-retrain:latest" \
+            -f scripts/Dockerfile.retrain .
+          docker push "$ACR/model-retrain:latest"
+
+      - name: Restart inference API (public mode)
+        if: ${{ github.event.inputs.network_mode != 'private' }}
+        run: |
+          az aks get-credentials \
+            --resource-group "${{ steps.tf.outputs.resource_group }}" \
+            --name "${{ steps.tf.outputs.aks_name }}" --overwrite-existing
+          kubectl rollout restart deployment/anomaly-inference-api -n aks-stream
+
+      - name: Restart inference API (private mode)
+        if: ${{ github.event.inputs.network_mode == 'private' }}
+        run: |
+          az aks command invoke \
+            --resource-group "${{ steps.tf.outputs.resource_group }}" \
+            --name "${{ steps.tf.outputs.aks_name }}" \
+            --command "kubectl rollout restart deployment/anomaly-inference-api -n aks-stream"

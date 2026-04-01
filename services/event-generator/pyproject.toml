@@ -12,6 +12,9 @@ dependencies = [
     "common",
 ]
 
+[project.optional-dependencies]
+dev = ["pytest>=8.0,<9", "pytest-cov>=6.0,<7"]
+
 [tool.uv.sources]
 common = { path = "../../shared/python", editable = true }
 

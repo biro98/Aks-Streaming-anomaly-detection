@@ -34,6 +34,18 @@ spec:
                 name: aks-stream-config
           resources:
             {{- toYaml .Values.alertingService.resources | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8082
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8082
+            initialDelaySeconds: 10
+            periodSeconds: 30
 ---
 apiVersion: v1
 kind: Service
@@ -50,3 +62,14 @@ spec:
     - port: 8081
       targetPort: 8081
       name: metrics
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: alerting-service-pdb
+  namespace: {{ .Release.Namespace }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: alerting-service

@@ -89,3 +89,9 @@ ingress:
 
 networkPolicies:
   enabled: true
+
+modelRetrain:
+  enabled: false
+  schedule: "0 2 * * 0"        # Weekly at 02:00 UTC on Sunday
+  storageAccount: ""
+  blobContainer: models

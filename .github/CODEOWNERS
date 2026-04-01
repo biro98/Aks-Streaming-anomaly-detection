@@ -1,0 +1,12 @@
+# Default owners for everything
+* @robertovita
+
+# Infrastructure
+infra/ @robertovita
+k8s/   @robertovita
+
+# Services
+services/ @robertovita
+
+# CI/CD
+.github/ @robertovita

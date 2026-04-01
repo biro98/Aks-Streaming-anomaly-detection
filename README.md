@@ -1,5 +1,10 @@
 # AKS Streaming Anomaly Detection
 
+[![CI](https://github.com/robertovita_microsoft/Aks-Streaming-anomaly-detection/actions/workflows/ci.yml/badge.svg)](https://github.com/robertovita_microsoft/Aks-Streaming-anomaly-detection/actions/workflows/ci.yml)
+[![Terraform](https://github.com/robertovita_microsoft/Aks-Streaming-anomaly-detection/actions/workflows/terraform.yml/badge.svg)](https://github.com/robertovita_microsoft/Aks-Streaming-anomaly-detection/actions/workflows/terraform.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+
 Real-time anomaly detection on Azure Kubernetes Service with Event Hubs, KEDA autoscaling, and Workload Identity — deployable in **public** or **private** network mode with a single toggle.
 
 ## Architecture
@@ -38,7 +43,12 @@ flowchart LR
 ## Repository Structure
 
 ```
-├── .github/workflows/       # CI, Terraform, Docker Build, Deploy
+├── .github/
+│   ├── workflows/           # CI, Terraform, Docker Build, Deploy, Retrain
+│   ├── ISSUE_TEMPLATE/      # Bug report, feature request templates
+│   ├── PULL_REQUEST_TEMPLATE.md
+│   ├── CODEOWNERS
+│   └── dependabot.yml       # Automated dependency updates
 ├── docs/                    # Architecture, deployment guides, threat model, demo script
 │   └── adr/                 # Architecture Decision Records
 ├── infra/terraform/         # Terraform root + modules + env tfvars
@@ -49,17 +59,23 @@ flowchart LR
 │   └── bootstrap/state/     # Standalone state backend module
 ├── k8s/                     # Kubernetes / Helm
 │   ├── base/                # Helm chart (Chart.yaml, templates/, values.yaml)
+│   │   └── templates/       # Includes model-retrain CronJob template
 │   └── values/              # Overlay values (public, private, manufacturing, finance)
-├── models/                  # Trained model artefacts (.gitkeep)
+├── models/                  # Trained model artefacts (.gitkeep + VERSION)
 ├── runner/                  # Self-hosted GitHub runner VM (cloud-init + PowerShell)
 ├── scripts/                 # Bootstrap, training, sample data, validation
+│   └── Dockerfile.retrain   # Docker image for K8s model retraining CronJob
 ├── services/                # Application services
 │   ├── event-generator/     # Synthetic telemetry producer
 │   ├── stream-consumer/     # Event Hubs consumer + feature pipeline
 │   ├── anomaly-inference-api/ # FastAPI scoring endpoint
 │   ├── alerting-service/    # Alert routing with cooldown/dedup
 │   └── dashboard/           # React + Vite operator dashboard
-└── shared/python/           # Common library (config, schemas, telemetry, models)
+├── shared/python/           # Common library (config, schemas, telemetry, models)
+├── LICENSE                  # MIT
+├── CONTRIBUTING.md          # Contribution guidelines
+├── CODE_OF_CONDUCT.md       # Contributor Covenant
+└── SECURITY.md              # Security policy & vulnerability reporting
 ```
 
 ## Prerequisites
@@ -272,7 +288,15 @@ gh secret set ACR_NAME --body "$(terraform output -raw acr_login_server | cut -d
 python scripts/train_models.py --domain=all
 ```
 
-This creates `models/manufacturing/isolation_forest.joblib` and `models/finance/isolation_forest.joblib`.
+This creates versioned model artefacts under `models/manufacturing/` and `models/finance/` —
+including `isolation_forest.joblib`, `feature_names.txt`, and a `VERSION` file containing
+the model version tag (format: `v<YYYYMMDDTHHMMSS>-<short-git-sha>`, e.g. `v20260401T120000-abc1234`).
+
+Optionally upload to Azure Blob Storage for centralized versioning:
+```bash
+python scripts/train_models.py --domain=all --upload \
+  --storage-account $(terraform -chdir=infra/terraform output -raw storage_account_name)
+```
 
 ### Step 7 — Build and push Docker images
 
@@ -363,6 +387,9 @@ helm upgrade --install aks-stream k8s/base `
 ```
 
 ### Step 9 — Verify
+
+The commands below apply to **public** mode. For **private** mode (private AKS cluster,
+internal LBs, Bastion access), see [Private Deployment Guide](docs/deployment-private.md).
 
 ```bash
 # All pods should be Running (KEDA may auto-scale stream-consumer beyond 1 replica)
@@ -513,13 +540,38 @@ helm upgrade aks-stream k8s/base --reuse-values --set global.domainMode=finance
 
 ### Retraining models
 
+Models can be retrained **manually**, via **GitHub Actions**, or via a **K8s CronJob**.
+
+**Local (manual):**
 ```bash
-python scripts/train_models.py --domain=all --samples=100000
-# Then rebuild + push the inference-api image (it COPYs the model artifacts)
+# Train and upload to Azure Blob Storage (versioned)
+python scripts/train_models.py --domain=all --upload \
+  --storage-account $(terraform -chdir=infra/terraform output -raw storage_account_name)
+
+# Rebuild + push the inference-api image (it COPYs the model artifacts)
 ACR=$(terraform -chdir=infra/terraform output -raw acr_login_server)
 docker build --platform linux/amd64 --provenance=false -t "$ACR/anomaly-inference-api:latest" -f services/anomaly-inference-api/Dockerfile .
 docker push "$ACR/anomaly-inference-api:latest"
 ```
+
+**GitHub Actions (recommended):**
+```bash
+# Trigger the retrain workflow (works for both public and private modes)
+gh workflow run retrain.yml -f domain=all -f network_mode=public
+```
+
+**K8s CronJob (automated):**
+
+Enable the CronJob in your Helm values to retrain weekly on a schedule:
+```yaml
+modelRetrain:
+  enabled: true
+  schedule: "0 2 * * 0"   # Weekly at 02:00 UTC Sunday
+  storageAccount: "stfabricdlzweu001"
+```
+
+Each training run produces a versioned model tag (`v<timestamp>-<git-sha>`) stored
+in Azure Blob Storage under `models/<domain>/<version>/`.
 
 ---
 
@@ -572,4 +624,14 @@ The [Architecture Guide](docs/architecture.md) contains detailed Mermaid diagram
 
 ## License
 
-Internal / Microsoft use only.
+This project is licensed under the [MIT License](LICENSE).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on submitting PRs,
+coding standards, and local setup instructions.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and our security
+practices.
