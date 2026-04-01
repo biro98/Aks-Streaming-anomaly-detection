@@ -53,7 +53,12 @@ jobs:
         id: tf
         run: |
           cd infra/terraform
-          terraform init -backend-config=../../backend.tfbackend -input=false
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ secrets.TF_STATE_RG }}" \
+            -backend-config="storage_account_name=${{ secrets.TF_STATE_SA }}" \
+            -backend-config="container_name=${{ secrets.TF_STATE_CONTAINER }}" \
+            -backend-config="key=aks-streaming-anomaly-detection.tfstate" \
+            -backend-config="use_azuread_auth=true"
           echo "storage_account=$(terraform output -raw storage_account_name)" >> "$GITHUB_OUTPUT"
           echo "acr_login_server=$(terraform output -raw acr_login_server)" >> "$GITHUB_OUTPUT"
           echo "resource_group=$(terraform output -raw resource_group_name)" >> "$GITHUB_OUTPUT"
@@ -75,6 +80,14 @@ jobs:
             -t "$ACR/model-retrain:latest" \
             -f scripts/Dockerfile.retrain .
           docker push "$ACR/model-retrain:latest"
+
+      - name: Rebuild & push inference API image with new models
+        run: |
+          ACR="${{ steps.tf.outputs.acr_login_server }}"
+          docker build --platform linux/amd64 --provenance=false \
+            -t "$ACR/anomaly-inference-api:latest" \
+            -f services/anomaly-inference-api/Dockerfile .
+          docker push "$ACR/anomaly-inference-api:latest"
 
       - name: Restart inference API (public mode)
         if: ${{ github.event.inputs.network_mode != 'private' }}

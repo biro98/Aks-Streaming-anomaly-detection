@@ -2,6 +2,7 @@
 # Ingress is disabled — internal Azure LB services expose dashboard + API within VNet.
 global:
   networkMode: private
+  vnetCidr: "10.0.0.0/16"
 
 ingress:
   enabled: false

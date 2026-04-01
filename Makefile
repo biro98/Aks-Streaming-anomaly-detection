@@ -72,7 +72,7 @@ retrain-upload: ## Train + upload models to Azure Blob Storage
 
 # ─── Terraform ─────────────────────────────────────────
 tf-init: ## Terraform init with backend config
-	cd $(TF_DIR) && terraform init -backend-config=../../backend.tfbackend
+	cd $(TF_DIR) && terraform init -backend-config=backend.tfbackend
 
 tf-plan: ## Terraform plan for the selected environment
 	cd $(TF_DIR) && terraform plan \

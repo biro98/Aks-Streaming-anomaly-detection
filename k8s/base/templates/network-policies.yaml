@@ -36,8 +36,11 @@ spec:
       ports:
         - port: {{ .Values.anomalyInferenceApi.port }}
     {{- if eq .Values.global.networkMode "private" }}
-    # Allow VNet traffic via internal LoadBalancer
-    - ports:
+    # Allow VNet traffic via internal LoadBalancer (VNet-isolated)
+    - from:
+        - ipBlock:
+            cidr: {{ .Values.global.vnetCidr | default "10.0.0.0/8" }}
+      ports:
         - port: {{ .Values.anomalyInferenceApi.port }}
     {{- end }}
 ---

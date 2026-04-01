@@ -11,6 +11,6 @@ WORKDIR /app/services/alerting-service
 
 RUN uv sync --frozen --no-dev && chown -R app:app /tmp/uv-cache /app/services/alerting-service/.venv
 
-EXPOSE 8081
+EXPOSE 8081 8082
 USER app
 ENTRYPOINT ["uv", "run", "python", "main.py"]

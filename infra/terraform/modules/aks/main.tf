@@ -61,8 +61,11 @@ resource "azurerm_kubernetes_cluster" "main" {
     keda_enabled = true
   }
 
-  web_app_routing {
-    dns_zone_ids = []
+  dynamic "web_app_routing" {
+    for_each = var.is_private ? [] : [1]
+    content {
+      dns_zone_ids = []
+    }
   }
 
   tags = var.tags
