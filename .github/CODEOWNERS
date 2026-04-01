@@ -1,12 +1,12 @@
 # Default owners for everything
-* @biro98
+* @robertovita_microsoft
 
 # Infrastructure
-infra/ @biro98
-k8s/   @biro98
+infra/ @robertovita_microsoft
+k8s/   @robertovita_microsoft
 
 # Services
-services/ @biro98
+services/ @robertovita_microsoft
 
 # CI/CD
-.github/ @biro98
+.github/ @robertovita_microsoft
