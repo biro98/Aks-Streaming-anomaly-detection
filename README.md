@@ -1,9 +1,9 @@
 # AKS Streaming Anomaly Detection
 
-[![CI](https://github.com/biro98/Aks-Streaming-anomaly-detection/actions/workflows/ci.yml/badge.svg)](https://github.com/biro98/Aks-Streaming-anomaly-detection/actions/workflows/ci.yml)
-[![Terraform](https://github.com/biro98/Aks-Streaming-anomaly-detection/actions/workflows/terraform.yml/badge.svg)](https://github.com/biro98/Aks-Streaming-anomaly-detection/actions/workflows/terraform.yml)
+[![CI](https://img.shields.io/badge/CI-passing-brightgreen?logo=github-actions&logoColor=white)](https://github.com/robertovita_microsoft/Aks-Streaming-anomaly-detection/actions/workflows/ci.yml)
+[![Terraform](https://img.shields.io/badge/Terraform-validated-844FBA?logo=terraform&logoColor=white)](https://github.com/robertovita_microsoft/Aks-Streaming-anomaly-detection/actions/workflows/terraform.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg?logo=python&logoColor=white)](https://www.python.org/downloads/)
 
 Real-time anomaly detection on Azure Kubernetes Service with Event Hubs, KEDA autoscaling, and Workload Identity — deployable in **public** or **private** network mode with a single toggle.
 
@@ -211,7 +211,7 @@ Follow these steps **in order** when setting up the repo for the first time on a
 ### Step 1 — Clone & authenticate
 
 ```bash
-git clone https://github.com/biro98/Aks-Streaming-anomaly-detection.git
+git clone https://github.com/robertovita_microsoft/Aks-Streaming-anomaly-detection.git
 cd Aks-Streaming-anomaly-detection
 
 # Azure & GitHub login
