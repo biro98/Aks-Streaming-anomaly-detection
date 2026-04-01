@@ -143,7 +143,7 @@ flowchart TB
     DNS -.->|resolve| PE_KV
     DNS -.->|resolve| PE_BLOB
 
-    AKS -.->|pull images (public)| ACR
+    AKS -.->|"pull images (public)"| ACR
     AKS -.->|logs + metrics| LOG
 
     style AKS fill:#e1f5fe,stroke:#0277bd
