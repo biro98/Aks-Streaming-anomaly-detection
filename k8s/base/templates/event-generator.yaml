@@ -34,12 +34,12 @@ spec:
             {{- toYaml .Values.eventGenerator.resources | nindent 12 }}
           readinessProbe:
             exec:
-              command: ["pgrep", "-f", "python"]
+              command: ["python", "-c", "import os; os.kill(1, 0)"]
             initialDelaySeconds: 5
             periodSeconds: 15
           livenessProbe:
             exec:
-              command: ["pgrep", "-f", "python"]
+              command: ["python", "-c", "import os; os.kill(1, 0)"]
             initialDelaySeconds: 10
             periodSeconds: 30
       restartPolicy: Always
