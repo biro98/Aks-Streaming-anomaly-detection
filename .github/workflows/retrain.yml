@@ -115,8 +115,27 @@ jobs:
             -f services/anomaly-inference-api/Dockerfile .
           docker push "$ACR/anomaly-inference-api:latest"
 
+      - name: Detect cluster network mode
+        id: detect
+        run: |
+          # On schedule triggers github.event.inputs is empty, so auto-detect.
+          MODE="${{ github.event.inputs.network_mode }}"
+          if [ -z "$MODE" ]; then
+            IS_PRIVATE=$(az aks show \
+              --resource-group "${{ steps.tf.outputs.resource_group }}" \
+              --name "${{ steps.tf.outputs.aks_name }}" \
+              --query apiServerAccessProfile.enablePrivateCluster -o tsv 2>/dev/null || echo "false")
+            if [ "$IS_PRIVATE" = "true" ]; then
+              MODE="private"
+            else
+              MODE="public"
+            fi
+            echo "::notice::Auto-detected network mode: $MODE"
+          fi
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+
       - name: Restart inference API (public mode)
-        if: ${{ github.event.inputs.network_mode != 'private' }}
+        if: steps.detect.outputs.mode != 'private'
         run: |
           az aks get-credentials \
             --resource-group "${{ steps.tf.outputs.resource_group }}" \
@@ -124,7 +143,7 @@ jobs:
           kubectl rollout restart deployment/anomaly-inference-api -n aks-stream
 
       - name: Restart inference API (private mode)
-        if: ${{ github.event.inputs.network_mode == 'private' }}
+        if: steps.detect.outputs.mode == 'private'
         run: |
           az aks command invoke \
             --resource-group "${{ steps.tf.outputs.resource_group }}" \

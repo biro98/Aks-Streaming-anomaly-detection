@@ -45,28 +45,35 @@ resource "azurerm_network_security_group" "aks" {
   resource_group_name = var.resource_group_name
   tags                = var.tags
 
-  security_rule {
-    name                       = "AllowHTTPInbound"
-    priority                   = 100
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = "80"
-    source_address_prefix      = "Internet"
-    destination_address_prefix = "*"
+  # Public mode: allow Internet HTTP/HTTPS for web_app_routing ingress
+  dynamic "security_rule" {
+    for_each = var.is_private ? [] : [1]
+    content {
+      name                       = "AllowHTTPInbound"
+      priority                   = 100
+      direction                  = "Inbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      source_port_range          = "*"
+      destination_port_range     = "80"
+      source_address_prefix      = "Internet"
+      destination_address_prefix = "*"
+    }
   }
 
-  security_rule {
-    name                       = "AllowHTTPSInbound"
-    priority                   = 110
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_port_range          = "*"
-    destination_port_range     = "443"
-    source_address_prefix      = "Internet"
-    destination_address_prefix = "*"
+  dynamic "security_rule" {
+    for_each = var.is_private ? [] : [1]
+    content {
+      name                       = "AllowHTTPSInbound"
+      priority                   = 110
+      direction                  = "Inbound"
+      access                     = "Allow"
+      protocol                   = "Tcp"
+      source_port_range          = "*"
+      destination_port_range     = "443"
+      source_address_prefix      = "Internet"
+      destination_address_prefix = "*"
+    }
   }
 }
 
