@@ -47,6 +47,7 @@ env:
 jobs:
   init:
     name: Init
+    if: github.actor != 'dependabot[bot]'
     runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
     defaults:
       run:
