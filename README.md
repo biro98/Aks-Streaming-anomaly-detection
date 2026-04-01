@@ -42,7 +42,8 @@ flowchart LR
 ├── docs/                    # Architecture, deployment guides, threat model, demo script
 │   └── adr/                 # Architecture Decision Records
 ├── infra/terraform/         # Terraform root + modules + env tfvars
-│   ├── modules/             # networking, aks, acr, eventhubs, storage, keyvault, monitoring, workload_identity
+│   ├── modules/             # networking, aks, acr, eventhubs, storage, keyvault, monitoring,
+│   │                        # workload_identity, private_endpoints
 │   │                        # Each module: main.tf + variables.tf + outputs.tf
 │   ├── envs/                # dev/, demo/ terraform.tfvars
 │   └── bootstrap/state/     # Standalone state backend module
@@ -524,15 +525,18 @@ docker push "$ACR/anomaly-inference-api:latest"
 
 ## Network Modes
 
-| Setting               | `public` (default) | `private`                     |
-| --------------------- | ------------------- | ----------------------------- |
-| AKS API server        | Public              | Private endpoint              |
-| ACR                   | Public              | Private endpoint              |
-| Key Vault             | Public              | Private endpoint              |
-| Storage               | Public              | Private endpoint              |
-| Event Hubs            | Public              | VNet service endpoint         |
-| Ingress LB            | Web App Routing (external) | Web App Routing (internal) |
-| GitHub runner          | Self-hosted (enterprise) | Self-hosted in VNet required |
+| Setting               | `public` (default)          | `private`                              |
+| --------------------- | --------------------------- | -------------------------------------- |
+| AKS API server        | Public                      | Private endpoint                       |
+| ACR                   | Standard SKU, public        | Premium SKU, public                    |
+| Key Vault             | Public                      | Private endpoint                       |
+| Storage               | Public                      | Private endpoint                       |
+| Event Hubs            | Public                      | Private endpoint                       |
+| Service exposure       | Web App Routing ingress (external LB) | Internal Azure LB services (no ingress) |
+| Dashboard access       | `http://<INGRESS-IP>/`      | `http://10.0.0.63` via Bastion/jumpbox |
+| CI/CD deploy method    | Direct `helm upgrade`       | `az aks command invoke` (tunneled)     |
+| Network policies       | Allow from app-routing-system | Allow from any source (VNet-isolated) |
+| GitHub runner          | Self-hosted (enterprise)    | Self-hosted (enterprise)               |
 
 ## Domain Modes
 
@@ -547,10 +551,10 @@ The [Architecture Guide](docs/architecture.md) contains detailed Mermaid diagram
 
 | Section | Diagram | Description |
 |---------|---------|-------------|
-| §1 | **Public Deployment** | Full Azure topology with public endpoints, external LB, GitHub-hosted runners |
-| §2 | **Private Deployment** | VNet-locked topology with private endpoints, internal LB, self-hosted runner VM |
+| §1 | **Public Deployment** | Full Azure topology with public endpoints, external LB via Web App Routing, self-hosted runners |
+| §2 | **Private Deployment** | VNet-locked topology with private endpoints, internal Azure LB services, Bastion/jumpbox access, `az aks command invoke` CI/CD |
 | §3 | **Python Code Flow** | End-to-end data flow across all 4 Python services + shared library dependency graph |
-| §4 | **Dashboard UI** | React SPA with Recharts, managed NGINX ingress proxy, and build pipeline |
+| §4 | **Dashboard UI** | React SPA with Recharts, managed NGINX ingress proxy (public mode), and build pipeline |
 
 ### Guides
 

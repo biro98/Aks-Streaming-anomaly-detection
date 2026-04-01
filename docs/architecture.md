@@ -83,58 +83,67 @@ flowchart TB
             RUNNER[Self-Hosted Runner VM<br/>Ubuntu 24.04<br/>Docker + kubectl + Helm]
         end
 
+        subgraph BastionRG["Bastion + Jumpbox (optional)"]
+            BASTION[Azure Bastion<br/>Basic SKU]
+            JUMPBOX[Windows 11 Jumpbox<br/>snet-jumpbox 10.0.6.0/24]
+        end
+
         subgraph RG["rg-aks-stream-dev-weu-001"]
             subgraph VNet["VNet 10.0.0.0/16"]
                 subgraph AKSSub["snet-aks 10.0.0.0/22"]
                     subgraph AKS["AKS Cluster (private API)"]
-                        NGINX[Web App Routing<br/>Managed NGINX Ingress<br/>Internal LB]
+                        ILB_DASH[Internal LB<br/>dashboard-internal :80]
+                        ILB_API[Internal LB<br/>api-internal :8000]
                         EG[Event Generator]
                         SC[Stream Consumer<br/>KEDA-scaled]
                         API[Anomaly Inference API<br/>FastAPI :8000]
                         ALERT[Alerting Service<br/>HTTP :8082]
-                        DASH[Dashboard<br/>React SPA :80]
+                        DASH[Dashboard<br/>React SPA :8080]
                     end
                 end
                 subgraph PESub["snet-pe 10.0.4.0/24"]
-                    PE_ACR[PE: ACR]
+                    PE_EH[PE: Event Hubs]
                     PE_KV[PE: Key Vault]
                     PE_BLOB[PE: Storage]
                 end
             end
 
-            EH[(Event Hubs<br/>VNet svc endpoint)]
+            EH[(Event Hubs<br/>private endpoint)]
             BLOB[(ADLS Gen2<br/>private endpoint)]
             KV[(Key Vault<br/>private endpoint)]
-            ACR[(ACR<br/>private endpoint)]
+            ACR[(ACR Premium<br/>public access)]
             LOG[(Log Analytics +<br/>App Insights)]
-            DNS[Private DNS Zones]
+            DNS[Private DNS Zones<br/>servicebus / blob / vaultcore]
         end
 
         STATE[(State Storage<br/>sttfstateaksstreamweu001)]
     end
 
     GH_CLOUD -->|webhook trigger| RUNNER
-    RUNNER -->|OIDC + az login| AKS
+    RUNNER -->|OIDC + az aks command invoke| AKS
     RUNNER -->|docker push| ACR
     RUNNER -->|terraform apply| STATE
-    USER -->|VPN / Bastion| NGINX
+    BASTION -->|RDP| JUMPBOX
+    JUMPBOX -->|http://10.0.0.63| ILB_DASH
+    JUMPBOX -->|http://10.0.0.64:8000| ILB_API
+    USER -->|Azure Bastion| BASTION
 
-    NGINX -->|/| DASH
-    NGINX -->|/api| API
+    ILB_DASH -->|port 80| DASH
+    ILB_API -->|port 8000| API
     EG -->|publish events| EH
     EH -->|consume| SC
     SC -->|POST /score| API
     SC -->|persist raw/scored/DLQ| BLOB
     SC -->|POST anomalies| ALERT
 
-    PE_ACR -.->|private link| ACR
+    PE_EH -.->|private link| EH
     PE_KV -.->|private link| KV
     PE_BLOB -.->|private link| BLOB
-    DNS -.->|resolve| PE_ACR
+    DNS -.->|resolve| PE_EH
     DNS -.->|resolve| PE_KV
     DNS -.->|resolve| PE_BLOB
 
-    AKS -.->|pull images via PE| ACR
+    AKS -.->|pull images (public)| ACR
     AKS -.->|logs + metrics| LOG
 
     style AKS fill:#e1f5fe,stroke:#0277bd
@@ -142,15 +151,19 @@ flowchart TB
     style Internet fill:#fff3e0,stroke:#e65100
     style Azure fill:#e8f5e9,stroke:#2e7d32
     style RunnerRG fill:#f3e5f5,stroke:#6a1b9a
+    style BastionRG fill:#fff9c4,stroke:#f9a825
 ```
 
 **Key characteristics — private mode:**
 - AKS API server is private (accessible only from within the VNet)
-- All PaaS services use private endpoints in the `snet-pe` subnet
-- AKS Web App Routing add-on provides a managed NGINX Ingress Controller with an internal Azure Load Balancer (no public IP)
-- Self-hosted runner VM with VNet access runs all CI/CD
-- Private DNS zones resolve `*.privatelink.*` records
-- Operator access via VPN, ExpressRoute, or Azure Bastion
+- Event Hubs, Storage, and Key Vault use private endpoints in the `snet-pe` subnet (`modules/private_endpoints/`)
+- ACR uses Premium SKU but remains publicly accessible (AKS pulls images over the public endpoint)
+- **Ingress is disabled** — Helm-managed internal Azure Load Balancer services (`dashboard-internal:80`, `api-internal:8000`) expose services within the VNet
+- AKS cluster identity has Network Contributor on the VNet (required for internal LB provisioning)
+- CI/CD uses `az aks command invoke` since the runner cannot reach the private API server directly
+- Private DNS zones auto-resolve `*.privatelink.servicebus.windows.net`, `*.privatelink.blob.core.windows.net`, `*.privatelink.vaultcore.azure.net`
+- Operator access via Azure Bastion → jumpbox → internal LB IPs (`http://10.0.0.63`, `http://10.0.0.64:8000`)
+- Bastion + jumpbox are provisioned separately via `scripts/create-bastion.ps1` (not Terraform-managed)
 - Suitable for production / security-hardened environments
 
 ---
@@ -329,17 +342,23 @@ flowchart LR
 
 ## 5. Network Modes Comparison
 
-| Feature                  | `public`            | `private`                      |
-| ------------------------ | ------------------- | ------------------------------ |
-| AKS API server           | Public endpoint     | Private endpoint               |
-| ACR                      | Public access        | Private endpoint               |
-| Key Vault                | Public access        | Private endpoint               |
-| Event Hubs               | Public access        | VNet service endpoint          |
-| Storage                  | Public access        | Private endpoint               |
-| GitHub runner             | GitHub-hosted OK     | Self-hosted runner inside VNet |
-| Ingress                  | Web App Routing (external LB) | Web App Routing (internal LB)  |
+| Feature                  | `public`                        | `private`                              |
+| ------------------------ | ------------------------------- | -------------------------------------- |
+| AKS API server           | Public endpoint                 | Private endpoint                       |
+| ACR                      | Standard SKU, public access     | Premium SKU, public access             |
+| Key Vault                | Public access                   | Private endpoint                       |
+| Event Hubs               | Public access                   | Private endpoint                       |
+| Storage (ADLS Gen2)      | Public access                   | Private endpoint                       |
+| Service exposure          | Web App Routing ingress (external LB) | Internal Azure LB services (no ingress) |
+| Dashboard access          | `http://<INGRESS-IP>/`          | `http://10.0.0.63` via Bastion/jumpbox |
+| API access                | `http://<INGRESS-IP>/api/*`     | `http://10.0.0.64:8000` via Bastion    |
+| CI/CD deploy method       | `helm upgrade` (direct)         | `az aks command invoke` (tunneled)     |
+| GitHub runner             | Self-hosted (enterprise req.)   | Self-hosted (enterprise req.)          |
+| Network policies          | Allow from app-routing-system   | Allow from any source (VNet-isolated)  |
+| Private DNS zones         | N/A                             | servicebus, blob, vaultcore            |
+| Bastion / jumpbox         | Not needed                      | Optional (for UI access)               |
 
-The `network_mode` variable in Terraform drives all these toggles from a single parameter.
+The `network_mode` variable in Terraform drives all infrastructure toggles. The Helm chart's `values-private.yaml` / `values-public.yaml` overlays drive the K8s-level differences (ingress vs internal LB, network policy rules).
 
 ## 6. Domain Modes
 
