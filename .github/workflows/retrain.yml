@@ -24,8 +24,34 @@ env:
   AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
 jobs:
+  preflight:
+    name: Check infrastructure is running
+    runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
+    outputs:
+      infra_ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify AKS cluster exists
+        id: check
+        run: |
+          if az aks show --resource-group rg-aks-stream-dev-weu-001 \
+            --name aks-aks-stream-dev-weu --query provisioningState -o tsv 2>/dev/null; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::AKS cluster not found — skipping retrain (infra is down)"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
   retrain:
     name: Train & Upload Models
+    needs: preflight
+    if: needs.preflight.outputs.infra_ready == 'true'
     runs-on: [self-hosted, linux, x64, aks-streaming-anomaly-detection]
     environment: ${{ github.event.inputs.network_mode == 'private' && 'private' || 'production' }}
     steps:

@@ -8,6 +8,7 @@
 | `terraform.yml`     | PR + push (infra changes) + manual | self-hosted                  | Init → Validate → Plan → Apply       |
 | `docker-build.yml`  | After Terraform succeeds + manual | self-hosted                  | Build & push images to ACR           |
 | `deploy.yml`        | Manual dispatch                  | self-hosted                  | Helm upgrade to AKS                  |
+| `retrain.yml`       | Weekly cron (Sun 2AM) + manual   | self-hosted                  | Train models → rebuild image → deploy |
 
 ## Branch Protection
 
@@ -60,6 +61,85 @@ Resource names (AKS, ACR, Event Hubs, Storage) and workload identity client IDs
 are auto-derived from the naming convention — no additional secrets required.
 
 Runs `helm upgrade --install` with the appropriate values overlays.
+
+## Model Retrain Pipeline
+
+| Workflow         | Trigger                              | Runners      | Purpose                               |
+| ---------------- | ------------------------------------ | ------------ | ------------------------------------- |
+| `retrain.yml`    | Weekly cron (Sun 2AM UTC) + manual   | self-hosted  | Train models → rebuild image → deploy |
+
+### Flow
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│  Trigger: cron (Sunday 02:00 UTC) or manual dispatch        │
+│           Inputs: domain (all/manufacturing/finance)         │
+│                   network_mode (public/private)              │
+└────────────────────────┬─────────────────────────────────────┘
+                         │
+              ┌──────────▼──────────┐
+              │  Preflight check    │  Verifies AKS cluster exists.
+              │  (az aks show)      │  If infra is down → skip with
+              └──────────┬──────────┘  warning (no failure).
+                         │
+              ┌──────────▼──────────┐
+              │  Train models       │  Runs train_models.py on runner.
+              │  (Isolation Forest) │  Outputs .joblib + feature_names.
+              └──────────┬──────────┘  Uploads versioned copy to Blob.
+                         │
+              ┌──────────▼──────────┐
+              │  Build & push       │  Rebuilds anomaly-inference-api
+              │  Docker images      │  image with new models baked in
+              └──────────┬──────────┘  (COPY models /app/models).
+                         │
+              ┌──────────▼──────────┐
+              │  Restart pods       │  kubectl rollout restart (public)
+              │                     │  or az aks command invoke (private)
+              └──────────┬──────────┘
+                         │
+              ┌──────────▼──────────┐
+              │  Pods pull new      │  imagePullPolicy: Always on :latest
+              │  image from ACR     │  → FastAPI loads models at startup
+              └─────────────────────┘
+```
+
+### Prerequisites
+
+The retrain pipeline requires **running infrastructure** (AKS, ACR, Storage).
+A preflight job checks that AKS exists before proceeding. If infrastructure is
+torn down (e.g. after `terraform destroy`), the cron trigger will:
+
+1. The self-hosted runner VM must be running — if stopped, the job **queues
+   indefinitely** in GitHub Actions (it will never time out).
+2. If the runner is up but infra is destroyed, the preflight check detects it
+   and **skips the retrain** with a warning annotation — no failure, no noise.
+
+> **Tip:** If you're not running the platform and don't want the cron to fire,
+> either stop the runner VM (`create-runner-vm.ps1 -Action stop`) or comment
+> out the `schedule:` block in `retrain.yml`.
+
+### Manual Dispatch
+
+Go to **Actions → Model Retrain → Run workflow** and select:
+- **domain**: `all`, `manufacturing`, or `finance`
+- **network_mode**: `public` or `private`
+
+### Model Storage
+
+| Location | Purpose |
+| -------- | ------- |
+| `models/` (git) | Default models shipped with the repo |
+| Docker image (`/app/models/`) | Models baked into the inference API at build time |
+| Azure Blob Storage (`models/<domain>/<version>/`) | Versioned archive for audit trail |
+
+The running service loads models from the **Docker image filesystem** — it does
+**not** download from Blob Storage at runtime. Blob is purely for versioning.
+
+### Fallback Behavior
+
+If models are missing from the image (e.g. first deploy before any training),
+the inference API falls back to **rules-based scoring** using threshold logic
+defined in `shared/python/common/model_interfaces/__init__.py`.
 
 ## Required GitHub Secrets
 
