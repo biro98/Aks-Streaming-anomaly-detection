@@ -7,9 +7,9 @@ Environment  : {{ .Values.global.environment }}
 Services:
   - event-generator   : {{ .Values.eventGenerator.replicaCount }} replica(s)
   - stream-consumer    : {{ .Values.streamConsumer.replicaCount }} replica(s), KEDA={{ .Values.streamConsumer.keda.enabled }}
-  - anomaly-inference  : {{ .Values.anomalyInferenceApi.replicaCount }} replica(s)
-  - alerting-service   : {{ .Values.alertingService.replicaCount }} replica(s)
-  - dashboard          : {{ .Values.dashboard.replicaCount }} replica(s)
+  - anomaly-inference  : {{ .Values.anomalyInferenceApi.replicaCount }} replica(s), HPA={{ .Values.anomalyInferenceApi.autoscaling.enabled }}{{- if .Values.anomalyInferenceApi.autoscaling.enabled }} ({{ .Values.anomalyInferenceApi.autoscaling.minReplicas }}-{{ .Values.anomalyInferenceApi.autoscaling.maxReplicas }}){{- end }}
+  - alerting-service   : {{ .Values.alertingService.replicaCount }} replica(s), HPA={{ .Values.alertingService.autoscaling.enabled }}{{- if .Values.alertingService.autoscaling.enabled }} ({{ .Values.alertingService.autoscaling.minReplicas }}-{{ .Values.alertingService.autoscaling.maxReplicas }}){{- end }}
+  - dashboard          : {{ .Values.dashboard.replicaCount }} replica(s), HPA={{ .Values.dashboard.autoscaling.enabled }}{{- if .Values.dashboard.autoscaling.enabled }} ({{ .Values.dashboard.autoscaling.minReplicas }}-{{ .Values.dashboard.autoscaling.maxReplicas }}){{- end }}
 
 {{- if .Values.ingress.enabled }}
 Ingress: {{ .Values.ingress.className }} → {{ .Values.ingress.host | default "<no host>" }}

@@ -55,6 +55,12 @@ anomalyInferenceApi:
       memory: 1Gi
   workloadIdentity:
     clientId: ""
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
 
 alertingService:
   replicaCount: 1
@@ -68,6 +74,12 @@ alertingService:
       memory: 256Mi
   workloadIdentity:
     clientId: ""
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: 80
 
 dashboard:
   replicaCount: 1
@@ -80,6 +92,11 @@ dashboard:
     limits:
       cpu: 200m
       memory: 128Mi
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 80
 
 ingress:
   enabled: true

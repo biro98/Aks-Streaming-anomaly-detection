@@ -7,7 +7,9 @@ metadata:
     app.kubernetes.io/name: anomaly-inference-api
     app.kubernetes.io/part-of: aks-stream
 spec:
+  {{- if not .Values.anomalyInferenceApi.autoscaling.enabled }}
   replicas: {{ .Values.anomalyInferenceApi.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: anomaly-inference-api

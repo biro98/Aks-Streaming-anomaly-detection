@@ -371,7 +371,25 @@ All service-to-Azure communication uses **Workload Identity** (federated OIDC cr
 
 ## 8. Autoscaling
 
-KEDA `ScaledObject` on the stream-consumer deployment scales pods based on Event Hubs consumer group lag.
+The platform uses two complementary autoscaling mechanisms:
+
+| Mechanism | Target | Trigger | Range |
+|-----------|--------|---------|-------|
+| **KEDA ScaledObject** | stream-consumer | Event Hubs consumer group lag | 1 – 10 pods |
+| **HPA** (CPU/memory) | anomaly-inference-api | CPU ≥ 70 % or memory ≥ 80 % | 2 – 8 pods (manufacturing) / 3 – 12 pods (finance) |
+| **HPA** (CPU/memory) | alerting-service | CPU ≥ 70 % or memory ≥ 80 % | 1 – 4 pods (manufacturing) / 2 – 6 pods (finance) |
+| **HPA** (CPU, optional) | dashboard | CPU ≥ 80 % | 1 – 3 pods (disabled by default) |
+
+**How they work together:** When event throughput spikes, KEDA scales the stream-consumer
+based on Event Hub lag. More consumer pods generate more inference requests, which raises
+CPU/memory on the anomaly-inference-api — triggering its HPA to scale out. If anomaly rates
+are high, the alerting-service HPA follows the same pattern.
+
+Scale-up is aggressive (up to 2 pods per minute) while scale-down is conservative
+(stabilization window of 5 minutes, 1 pod removed per 2 minutes) to avoid flapping.
+
+All HPAs use `autoscaling/v2` and work identically in public and private network modes
+(Metrics Server is built into AKS).
 
 ---
 

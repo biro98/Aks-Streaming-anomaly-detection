@@ -98,6 +98,9 @@ helm upgrade --install aks-stream k8s/base \
 # All pods should be Running (KEDA auto-scales stream-consumer based on EventHub lag)
 kubectl -n aks-stream get pods
 
+# Confirm HPA is active for anomaly-inference-api and alerting-service
+kubectl -n aks-stream get hpa
+
 # Confirm model loading
 kubectl -n aks-stream logs -l app.kubernetes.io/name=anomaly-inference-api --tail=20
 

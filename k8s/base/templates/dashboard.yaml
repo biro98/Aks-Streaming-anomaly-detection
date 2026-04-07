@@ -7,7 +7,9 @@ metadata:
     app.kubernetes.io/name: dashboard
     app.kubernetes.io/part-of: aks-stream
 spec:
+  {{- if not .Values.dashboard.autoscaling.enabled }}
   replicas: {{ .Values.dashboard.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: dashboard

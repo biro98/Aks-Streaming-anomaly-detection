@@ -7,7 +7,9 @@ metadata:
     app.kubernetes.io/name: alerting-service
     app.kubernetes.io/part-of: aks-stream
 spec:
+  {{- if not .Values.alertingService.autoscaling.enabled }}
   replicas: {{ .Values.alertingService.replicaCount }}
+  {{- end }}
   selector:
     matchLabels:
       app.kubernetes.io/name: alerting-service

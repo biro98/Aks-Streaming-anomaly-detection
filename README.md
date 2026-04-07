@@ -37,6 +37,7 @@ flowchart LR
 - **Multi-domain** — `domain_mode` switches between manufacturing sensor telemetry and financial transaction fraud detection.
 - **Zero secrets** — Azure Workload Identity with federated OIDC credentials; no connection strings in the cluster.
 - **KEDA autoscaling** — Stream consumer scales on Event Hubs consumer group lag.
+- **HPA autoscaling** — Anomaly inference API and alerting service scale on CPU/memory to absorb throughput spikes.
 - **Modular Terraform** — AVM-aligned custom modules with full `dev` and `demo` tfvars.
 - **CI/CD** — GitHub Actions with OIDC auth, Terraform plan on PR, Docker build on push, manual deploy workflow.
 
@@ -394,6 +395,9 @@ internal LBs, Bastion access), see [Private Deployment Guide](docs/deployment-pr
 ```bash
 # All pods should be Running (KEDA may auto-scale stream-consumer beyond 1 replica)
 kubectl -n aks-stream get pods
+
+# Confirm HPA is active for anomaly-inference-api and alerting-service
+kubectl -n aks-stream get hpa
 
 # Confirm the anomaly-inference-api models loaded
 kubectl -n aks-stream logs -l app.kubernetes.io/name=anomaly-inference-api --tail=20

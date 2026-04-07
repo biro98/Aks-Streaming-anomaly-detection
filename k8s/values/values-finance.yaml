@@ -8,3 +8,11 @@ eventGenerator:
 
 anomalyInferenceApi:
   replicaCount: 3
+  autoscaling:
+    minReplicas: 3
+    maxReplicas: 12
+
+alertingService:
+  autoscaling:
+    minReplicas: 2
+    maxReplicas: 6
